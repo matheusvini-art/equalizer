@@ -1,44 +1,48 @@
 package com.matheusvini.equalizer;
 
+import android.Manifest;
 import android.app.Activity;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
-import android.database.Cursor;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.media.AudioAttributes;
-import android.media.MediaPlayer;
-import android.media.audiofx.Equalizer;
-import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
-import android.provider.OpenableColumns;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
+import android.widget.Switch;
 import android.widget.TextView;
-import android.widget.Toast;
 
-import java.io.IOException;
 import java.util.Locale;
 
-/** JBL-inspired equalizer. The reliable equalizer path is attached to this app's own player. */
 public class MainActivity extends Activity {
+    private static final String PREFS = "jbl_signature_prefs";
+    private static final String ACTION_STATUS = "com.matheusvini.equalizer.STATUS";
+    private static final String ACTION_ENABLE = "com.matheusvini.equalizer.ENABLE";
+    private static final String ACTION_DISABLE = "com.matheusvini.equalizer.DISABLE";
+    private static final String ACTION_PROFILE = "com.matheusvini.equalizer.PROFILE";
+    private static final String ACTION_BAND = "com.matheusvini.equalizer.BAND";
     private static final int BG = Color.rgb(8, 11, 16);
     private static final int PANEL = Color.rgb(18, 23, 31);
     private static final int PANEL_ALT = Color.rgb(24, 30, 39);
     private static final int TEXT = Color.rgb(242, 245, 248);
     private static final int MUTED = Color.rgb(148, 158, 171);
     private static final int ACCENT = Color.rgb(199, 243, 107);
-    private static final int PICK_AUDIO = 41;
     private static final int[] TARGET_FREQS = {31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000};
 
     private static final Profile[] PROFILES = {
             new Profile("JBL Signature", "Grave encorpado, médios naturais e agudos suaves",
                     new float[]{0.6f, 1.4f, 1.7f, 0.8f, 0.1f, -0.2f, 0.2f, 0.6f, 0.8f, 0.4f}),
-            new Profile("JBL Vocal · Sennheiser", "Mais presença para vozes e instrumentos, sem perder o corpo",
+            new Profile("JBL Vocal · Sennheiser", "Mais presença para vozes e instrumentos",
                     new float[]{0.4f, 1.0f, 1.2f, 0.5f, 0.3f, 0.8f, 1.3f, 1.0f, 0.5f, 0.2f}),
             new Profile("JBL Detail · Sony", "Grave controlado e mais definição nos detalhes",
                     new float[]{0.3f, 0.9f, 1.2f, 0.5f, 0.0f, 0.1f, 0.5f, 1.0f, 1.4f, 1.0f}),
@@ -46,33 +50,61 @@ public class MainActivity extends Activity {
                     new float[]{0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f})
     };
 
-    private MediaPlayer player;
-    private Equalizer equalizer;
-    private short[] bandRange;
-    private short bandCount;
-    private SeekBar[] bandSliders;
-    private TextView[] bandValues;
-    private LinearLayout bandsContainer;
-    private LinearLayout profilesContainer;
+    private SharedPreferences prefs;
+    private Switch masterSwitch;
+    private TextView statusLabel;
+    private TextView statusDetail;
     private TextView selectedProfileLabel;
-    private TextView trackLabel;
-    private Button playButton;
-    private boolean updatingSliders;
-    private int selectedProfile = 0;
-    private String selectedTrack = "Nenhuma música selecionada";
+    private LinearLayout profilesContainer;
+    private LinearLayout bandsContainer;
+    private boolean updatingSwitch;
+    private boolean receiverRegistered;
+    private final BroadcastReceiver statusReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            refreshFromPreferences();
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         buildInterface();
+        refreshFromPreferences();
+        if (prefs.getBoolean("enabled", false)) {
+            Intent service = new Intent(this, GlobalEqualizerService.class);
+            service.setAction(ACTION_ENABLE);
+            startServiceCompat(service);
+        }
     }
 
     @Override
-    protected void onDestroy() {
-        releaseAudio();
-        super.onDestroy();
+    protected void onResume() {
+        super.onResume();
+        IntentFilter filter = new IntentFilter(ACTION_STATUS);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(statusReceiver, filter);
+        }
+        receiverRegistered = true;
+        refreshFromPreferences();
+    }
+
+    @Override
+    protected void onPause() {
+        if (receiverRegistered) {
+            try { unregisterReceiver(statusReceiver); } catch (Exception ignored) { }
+            receiverRegistered = false;
+        }
+        super.onPause();
+    }
+
+    private void startServiceCompat(Intent intent) {
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent);
+        else startService(intent);
     }
 
     private void buildInterface() {
@@ -95,47 +127,76 @@ public class MainActivity extends Activity {
         heading.setOrientation(LinearLayout.VERTICAL);
         heading.setPadding(dp(12), 0, 0, 0);
         heading.addView(text("JBL SIGNATURE EQ", 20, TEXT, true));
-        heading.addView(text("EQUALIZADOR • LG XBOOM CK43N", 10, MUTED, true));
+        heading.addView(text("GLOBAL AUDIO • LG XBOOM CK43N", 10, MUTED, true));
         brandRow.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(brandRow);
 
-        TextView intro = text("Seu som, do seu jeito.", 27, TEXT, true);
+        TextView intro = text("Seu som, em todos os apps.", 25, TEXT, true);
         LinearLayout.LayoutParams introParams = new LinearLayout.LayoutParams(-1, -2);
         introParams.topMargin = dp(26);
         root.addView(intro, introParams);
-        TextView introSub = text("Perfis de som inspirados em assinaturas conhecidas, com foco em equilíbrio, definição e controle.", 13, MUTED, false);
+        TextView introSub = text("Perfis sonoros aplicados à saída global do Android, quando o celular permite esse recurso.", 13, MUTED, false);
         introSub.setLineSpacing(dp(3), 1f);
         LinearLayout.LayoutParams introSubParams = new LinearLayout.LayoutParams(-1, -2);
         introSubParams.topMargin = dp(7);
         root.addView(introSub, introSubParams);
 
-        addSectionTitle(root, "REPRODUÇÃO", "Escolha uma música para ouvir com o equalizador ativo.");
-        LinearLayout playerCard = new LinearLayout(this);
-        playerCard.setOrientation(LinearLayout.VERTICAL);
-        playerCard.setPadding(dp(15), dp(14), dp(15), dp(14));
-        playerCard.setBackground(round(PANEL, 18));
-        LinearLayout.LayoutParams playerCardParams = new LinearLayout.LayoutParams(-1, -2);
-        playerCardParams.topMargin = dp(12);
-        root.addView(playerCard, playerCardParams);
-        trackLabel = text(selectedTrack, 13, TEXT, true);
-        playerCard.addView(trackLabel);
-        LinearLayout playerButtons = new LinearLayout(this);
-        playerButtons.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams playerButtonsParams = new LinearLayout.LayoutParams(-1, -2);
-        playerButtonsParams.topMargin = dp(12);
-        playerCard.addView(playerButtons, playerButtonsParams);
-        Button chooseButton = button("ESCOLHER MÚSICA", true);
-        playerButtons.addView(chooseButton, new LinearLayout.LayoutParams(0, dp(46), 1));
-        playButton = button("TOCAR", false);
-        LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(0, dp(46), 1);
-        playParams.leftMargin = dp(8);
-        playerButtons.addView(playButton, playParams);
-        chooseButton.setOnClickListener(v -> chooseAudio());
-        playButton.setEnabled(false);
-        playButton.setAlpha(0.45f);
-        playButton.setOnClickListener(v -> togglePlayback());
+        addSectionTitle(root, "CONTROLE GLOBAL", "Ative para aplicar o perfil ao áudio de outros aplicativos.");
+        LinearLayout masterCard = new LinearLayout(this);
+        masterCard.setOrientation(LinearLayout.VERTICAL);
+        masterCard.setPadding(dp(16), dp(15), dp(16), dp(15));
+        masterCard.setBackground(round(PANEL, 18));
+        LinearLayout.LayoutParams masterParams = new LinearLayout.LayoutParams(-1, -2);
+        masterParams.topMargin = dp(12);
+        root.addView(masterCard, masterParams);
 
-        addSectionTitle(root, "ASSINATURAS", "Escolha a curva que combina com sua música.");
+        LinearLayout masterRow = new LinearLayout(this);
+        masterRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout masterText = new LinearLayout(this);
+        masterText.setOrientation(LinearLayout.VERTICAL);
+        masterText.addView(text("Equalizador ligado", 15, TEXT, true));
+        masterText.addView(text("Funciona em segundo plano enquanto estiver ativo", 11, MUTED, false));
+        masterRow.addView(masterText, new LinearLayout.LayoutParams(0, -2, 1));
+        masterSwitch = new Switch(this);
+        masterSwitch.setShowText(false);
+        masterSwitch.setTextOn("");
+        masterSwitch.setTextOff("");
+        masterSwitch.setButtonTintList(null);
+        masterSwitch.setScaleX(1.12f);
+        masterSwitch.setScaleY(1.12f);
+        masterRow.addView(masterSwitch);
+        masterCard.addView(masterRow);
+
+        statusLabel = text("DESLIGADO", 11, MUTED, true);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, -2);
+        statusParams.topMargin = dp(13);
+        masterCard.addView(statusLabel, statusParams);
+        statusDetail = text("Ligue para tentar ativar a equalização global deste aparelho.", 12, MUTED, false);
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(-1, -2);
+        detailParams.topMargin = dp(4);
+        masterCard.addView(statusDetail, detailParams);
+
+        masterSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (updatingSwitch) return;
+            if (isChecked) {
+                prefs.edit().putBoolean("enabled", true).apply();
+                Intent intent = new Intent(this, GlobalEqualizerService.class);
+                intent.setAction(ACTION_ENABLE);
+                startServiceCompat(intent);
+                statusLabel.setText("ATIVANDO...");
+                statusDetail.setText("O Android está tentando disponibilizar o efeito na saída global.");
+            } else {
+                prefs.edit().putBoolean("enabled", false).apply();
+                Intent intent = new Intent(this, GlobalEqualizerService.class);
+                intent.setAction(ACTION_DISABLE);
+                startService(intent);
+                statusLabel.setText("DESLIGANDO...");
+                statusDetail.setText("O efeito global será liberado.");
+                refreshFromPreferences();
+            }
+        });
+
+        addSectionTitle(root, "ASSINATURAS", "Toque em um perfil para aplicar a curva imediatamente.");
         profilesContainer = new LinearLayout(this);
         profilesContainer.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams profilesParams = new LinearLayout.LayoutParams(-1, -2);
@@ -145,34 +206,30 @@ public class MainActivity extends Activity {
 
         LinearLayout eqHeader = new LinearLayout(this);
         eqHeader.setGravity(Gravity.CENTER_VERTICAL);
-        TextView eqTitle = text("Equalizador", 18, TEXT, true);
-        eqHeader.addView(eqTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        eqHeader.addView(text("Ajuste fino", 18, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
         selectedProfileLabel = text(PROFILES[0].name, 11, ACCENT, true);
         eqHeader.addView(selectedProfileLabel);
         LinearLayout.LayoutParams eqHeaderParams = new LinearLayout.LayoutParams(-1, -2);
-        eqHeaderParams.topMargin = dp(26);
+        eqHeaderParams.topMargin = dp(25);
         root.addView(eqHeader, eqHeaderParams);
-        TextView bandHint = text("As frequências e os controles dependem do equalizador disponível no aparelho.", 12, MUTED, false);
-        LinearLayout.LayoutParams bandHintParams = new LinearLayout.LayoutParams(-1, -2);
-        bandHintParams.topMargin = dp(5);
-        root.addView(bandHint, bandHintParams);
 
         bandsContainer = new LinearLayout(this);
         bandsContainer.setOrientation(LinearLayout.VERTICAL);
         bandsContainer.setPadding(dp(14), dp(8), dp(14), dp(8));
         bandsContainer.setBackground(round(PANEL, 18));
         LinearLayout.LayoutParams bandsParams = new LinearLayout.LayoutParams(-1, -2);
-        bandsParams.topMargin = dp(14);
+        bandsParams.topMargin = dp(12);
         root.addView(bandsContainer, bandsParams);
-        bandsContainer.addView(text("Escolha uma música para habilitar os controles de equalização.", 13, MUTED, false));
 
-        Button resetButton = button("RESTAURAR JBL SIGNATURE", false);
+        TextView reset = text("RESTAURAR JBL SIGNATURE", 11, ACCENT, true);
+        reset.setGravity(Gravity.CENTER);
+        reset.setBackground(round(PANEL_ALT, 14));
         LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(-1, dp(48));
         resetParams.topMargin = dp(14);
-        root.addView(resetButton, resetParams);
-        resetButton.setOnClickListener(v -> selectProfile(0));
+        root.addView(reset, resetParams);
+        reset.setOnClickListener(v -> selectProfile(0));
 
-        TextView note = text("Os perfis são curvas autorais inspiradas em características sonoras associadas a JBL, Sennheiser e Sony; não são presets oficiais dessas marcas. Este app não é afiliado a elas.\n\nO equalizador atua na música reproduzida dentro deste app. A equalização de Spotify, YouTube e outros aplicativos depende de suporte específico do Android/fabricante. Na CK43N, mantenha o modo CLASSIC.", 10, MUTED, false);
+        TextView note = text("Observação: o Android considera depreciado aplicar efeitos de equalização à saída global (sessão 0). Alguns fabricantes bloqueiam esse recurso ou dão prioridade a efeitos do sistema. Nesses aparelhos, o app avisará que não foi possível ativar; não existe uma permissão comum capaz de forçar o sistema a permitir.\\n\\nNa LG XBOOM CK43N, mantenha o modo CLASSIC. Os perfis deste app são curvas autorais inspiradas em características sonoras associadas a JBL, Sennheiser e Sony, não presets oficiais dessas marcas.", 10, MUTED, false);
         note.setLineSpacing(dp(3), 1f);
         LinearLayout.LayoutParams noteParams = new LinearLayout.LayoutParams(-1, -2);
         noteParams.topMargin = dp(18);
@@ -180,124 +237,18 @@ public class MainActivity extends Activity {
         setContentView(scroll);
     }
 
-    private void chooseAudio() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("audio/*");
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try {
-            startActivityForResult(intent, PICK_AUDIO);
-        } catch (Exception error) {
-            Toast.makeText(this, "Não foi possível abrir os arquivos de áudio.", Toast.LENGTH_LONG).show();
-        }
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != PICK_AUDIO || resultCode != RESULT_OK || data == null || data.getData() == null) return;
-        Uri uri = data.getData();
-        selectedTrack = queryDisplayName(uri);
-        trackLabel.setText("Preparando: " + selectedTrack);
-        playButton.setEnabled(false);
-        playButton.setText("CARREGANDO");
-        playButton.setAlpha(0.65f);
-        releaseAudio();
-        MediaPlayer newPlayer = new MediaPlayer();
-        player = newPlayer;
-        newPlayer.setAudioAttributes(new AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build());
-        newPlayer.setOnPreparedListener(mp -> {
-            attachEqualizer(mp.getAudioSessionId());
-            mp.start();
-            playButton.setEnabled(true);
-            playButton.setAlpha(1f);
-            playButton.setText("PAUSAR");
-            trackLabel.setText("Tocando: " + selectedTrack);
-        });
-        newPlayer.setOnCompletionListener(mp -> {
-            try { mp.seekTo(0); } catch (Exception ignored) { }
-            playButton.setText("TOCAR NOVAMENTE");
-            trackLabel.setText("Concluído: " + selectedTrack);
-        });
-        newPlayer.setOnErrorListener((mp, what, extra) -> {
-            Toast.makeText(this, "Não foi possível reproduzir esse arquivo de áudio.", Toast.LENGTH_LONG).show();
-            playButton.setEnabled(false);
-            playButton.setText("TOCAR");
-            trackLabel.setText("Erro ao abrir: " + selectedTrack);
-            releaseAudio();
-            return true;
-        });
-        try {
-            newPlayer.setDataSource(this, uri);
-            newPlayer.prepareAsync();
-        } catch (IOException | IllegalArgumentException error) {
-            Toast.makeText(this, "Formato de áudio não suportado.", Toast.LENGTH_LONG).show();
-            releaseAudio();
-            playButton.setText("TOCAR");
-            trackLabel.setText("Não foi possível abrir: " + selectedTrack);
-        }
-    }
-
-    private String queryDisplayName(Uri uri) {
-        String name = null;
-        try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
-            if (cursor != null && cursor.moveToFirst()) {
-                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                if (index >= 0) name = cursor.getString(index);
-            }
-        } catch (Exception ignored) { }
-        if (name == null || name.trim().isEmpty()) name = "Áudio selecionado";
-        return name;
-    }
-
-    private void attachEqualizer(int audioSessionId) {
-        releaseEqualizer();
-        try {
-            equalizer = new Equalizer(0, audioSessionId);
-            if (equalizer == null || !equalizer.hasControl()) throw new IllegalStateException("Sem controle de equalização");
-            bandCount = equalizer.getNumberOfBands();
-            bandRange = equalizer.getBandLevelRange();
-            if (bandCount <= 0 || bandRange == null || bandRange.length < 2) throw new IllegalStateException("Sem bandas de equalização");
-            equalizer.setEnabled(true);
-            buildBandControls();
-            applyProfile(selectedProfile < 0 ? 0 : selectedProfile);
-            Toast.makeText(this, "Equalizador aplicado à música deste app.", Toast.LENGTH_SHORT).show();
-        } catch (Exception | LinkageError error) {
-            releaseEqualizer();
-            bandsContainer.removeAllViews();
-            bandsContainer.addView(text("Este aparelho reproduz a música, mas não disponibilizou um efeito de equalização para esta sessão.", 13, MUTED, false));
-            Toast.makeText(this, "Reprodução disponível; equalizador não suportado por este aparelho.", Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void togglePlayback() {
-        if (player == null) return;
-        try {
-            if (player.isPlaying()) {
-                player.pause();
-                playButton.setText("TOCAR");
-                trackLabel.setText("Pausado: " + selectedTrack);
-            } else {
-                player.start();
-                playButton.setText("PAUSAR");
-                trackLabel.setText("Tocando: " + selectedTrack);
-            }
-        } catch (IllegalStateException ignored) { }
-    }
-
     private void buildProfileButtons() {
+        if (profilesContainer == null) return;
         profilesContainer.removeAllViews();
+        int selected = prefs.getInt("profile", 0);
         for (int i = 0; i < PROFILES.length; i++) {
             final int index = i;
             Profile profile = PROFILES[i];
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(15), dp(13), dp(15), dp(13));
-            card.setBackground(round(i == selectedProfile ? Color.rgb(37, 47, 34) : PANEL, 16));
-            card.addView(text(profile.name, 14, i == selectedProfile ? ACCENT : TEXT, true));
+            card.setBackground(round(i == selected ? Color.rgb(37, 47, 34) : PANEL, 16));
+            card.addView(text(profile.name, 14, i == selected ? ACCENT : TEXT, true));
             TextView desc = text(profile.description, 11, MUTED, false);
             LinearLayout.LayoutParams descParams = new LinearLayout.LayoutParams(-1, -2);
             descParams.topMargin = dp(4);
@@ -311,122 +262,102 @@ public class MainActivity extends Activity {
 
     private void selectProfile(int index) {
         if (index < 0 || index >= PROFILES.length) return;
-        selectedProfile = index;
+        prefs.edit().putInt("profile", index).apply();
         selectedProfileLabel.setText(PROFILES[index].name);
         buildProfileButtons();
-        if (equalizer != null) applyProfile(index);
+        if (prefs.getBoolean("enabled", false)) {
+            Intent intent = new Intent(this, GlobalEqualizerService.class);
+            intent.setAction(ACTION_PROFILE);
+            intent.putExtra("profile", index);
+            startService(intent);
+        } else {
+            statusDetail.setText("Perfil salvo. Ligue o controle global para tentar aplicá-lo.");
+        }
+    }
+
+    private void refreshFromPreferences() {
+        if (prefs == null || masterSwitch == null) return;
+        boolean enabled = prefs.getBoolean("enabled", false);
+        updatingSwitch = true;
+        masterSwitch.setChecked(enabled);
+        updatingSwitch = false;
+
+        String status = prefs.getString("status", enabled ? "Preparando equalizador global..." : "Ligue para tentar ativar a equalização global deste aparelho.");
+        boolean available = prefs.getBoolean("global_ok", false);
+        if (enabled && available) {
+            statusLabel.setText("ATIVO NA SAÍDA GLOBAL");
+            statusLabel.setTextColor(ACCENT);
+        } else if (enabled) {
+            statusLabel.setText("VERIFICANDO COMPATIBILIDADE");
+            statusLabel.setTextColor(ACCENT);
+        } else {
+            statusLabel.setText(status.toUpperCase(Locale.getDefault()).contains("NÃO SUPORTADO") ? "NÃO DISPONÍVEL" : "DESLIGADO");
+            statusLabel.setTextColor(MUTED);
+        }
+        statusDetail.setText(status);
+        selectedProfileLabel.setText(profileName(prefs.getInt("profile", 0)));
+        buildProfileButtons();
+        buildBandControls();
+    }
+
+    private String profileName(int index) {
+        if (index < 0 || index >= PROFILES.length) return "Personalizado";
+        return PROFILES[index].name;
     }
 
     private void buildBandControls() {
+        if (bandsContainer == null) return;
         bandsContainer.removeAllViews();
-        bandSliders = new SeekBar[bandCount];
-        bandValues = new TextView[bandCount];
-        int minimum = bandRange[0];
-        int maximum = bandRange[1];
-        for (short band = 0; band < bandCount; band++) {
-            final short bandIndex = band;
-            int freq = Math.max(1, equalizer.getCenterFreq(band) / 1000);
+        int count = prefs.getInt("band_count", 0);
+        if (!prefs.getBoolean("global_ok", false) || count <= 0) {
+            bandsContainer.addView(text("Ligue o equalizador global para carregar as bandas disponíveis no seu aparelho.", 13, MUTED, false));
+            return;
+        }
+        int min = prefs.getInt("band_min", -1500);
+        int max = prefs.getInt("band_max", 1500);
+        for (int i = 0; i < count; i++) {
+            final int band = i;
+            int freq = prefs.getInt("band_center_" + i, 1000);
+            int level = prefs.getInt("band_level_" + i, 0);
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(0, dp(8), 0, dp(5));
             LinearLayout labelRow = new LinearLayout(this);
             labelRow.setGravity(Gravity.CENTER_VERTICAL);
             labelRow.addView(text(formatFrequency(freq), 12, TEXT, true), new LinearLayout.LayoutParams(0, -2, 1));
-            TextView value = text("0.0 dB", 11, ACCENT, true);
+            TextView value = text(String.format(Locale.getDefault(), "%+.1f dB", level / 100f), 11, ACCENT, true);
             labelRow.addView(value);
             row.addView(labelRow);
             SeekBar slider = new SeekBar(this);
-            slider.setMax(Math.max(1, maximum - minimum));
-            slider.setProgress(equalizer.getBandLevel(band) - minimum);
+            slider.setMax(Math.max(1, max - min));
+            slider.setProgress(Math.max(0, Math.min(max - min, level - min)));
             slider.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));
             slider.setThumbTintList(android.content.res.ColorStateList.valueOf(ACCENT));
             slider.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(58, 67, 77)));
             row.addView(slider);
-            bandSliders[band] = slider;
-            bandValues[band] = value;
-            updateBandLabel(band, equalizer.getBandLevel(band));
             slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                    if (!fromUser || updatingSliders || equalizer == null) return;
-                    short level = (short) (minimum + progress);
-                    try {
-                        equalizer.setBandLevel(bandIndex, level);
-                        updateBandLabel(bandIndex, level);
-                        selectedProfile = -1;
-                        selectedProfileLabel.setText("Personalizado");
-                        buildProfileButtons();
-                    } catch (Exception ignored) { }
+                    if (!fromUser) return;
+                    int valueMb = min + progress;
+                    value.setText(String.format(Locale.getDefault(), "%+.1f dB", valueMb / 100f));
+                    Intent intent = new Intent(MainActivity.this, GlobalEqualizerService.class);
+                    intent.setAction(ACTION_BAND);
+                    intent.putExtra("band", band);
+                    intent.putExtra("level", valueMb);
+                    startService(intent);
+                    prefs.edit().putInt("profile", -1).apply();
+                    selectedProfileLabel.setText("Personalizado");
                 }
                 @Override public void onStartTrackingTouch(SeekBar seekBar) { }
                 @Override public void onStopTrackingTouch(SeekBar seekBar) { }
             });
             bandsContainer.addView(row);
-            if (band < bandCount - 1) {
+            if (i < count - 1) {
                 View divider = new View(this);
                 divider.setBackgroundColor(Color.rgb(39, 46, 55));
                 bandsContainer.addView(divider, new LinearLayout.LayoutParams(-1, dp(1)));
             }
         }
-    }
-
-    private void applyProfile(int index) {
-        if (equalizer == null || bandRange == null) return;
-        updatingSliders = true;
-        float[] curve = PROFILES[index].gains;
-        int minimum = bandRange[0];
-        int maximum = bandRange[1];
-        for (short band = 0; band < bandCount; band++) {
-            int frequency = Math.max(1, equalizer.getCenterFreq(band) / 1000);
-            float gain = interpolateCurve(frequency, curve);
-            int level = Math.max(minimum, Math.min(maximum, Math.round(gain * 100f)));
-            try {
-                equalizer.setBandLevel(band, (short) level);
-                if (bandSliders != null && bandSliders[band] != null) {
-                    bandSliders[band].setProgress(level - minimum);
-                    updateBandLabel(band, (short) level);
-                }
-            } catch (Exception ignored) { }
-        }
-        updatingSliders = false;
-    }
-
-    private float interpolateCurve(int frequency, float[] curve) {
-        if (frequency <= TARGET_FREQS[0]) return curve[0];
-        if (frequency >= TARGET_FREQS[TARGET_FREQS.length - 1]) return curve[curve.length - 1];
-        for (int i = 0; i < TARGET_FREQS.length - 1; i++) {
-            if (frequency >= TARGET_FREQS[i] && frequency <= TARGET_FREQS[i + 1]) {
-                float left = (float) Math.log(TARGET_FREQS[i]);
-                float right = (float) Math.log(TARGET_FREQS[i + 1]);
-                float at = (float) Math.log(frequency);
-                float fraction = (at - left) / (right - left);
-                return curve[i] + (curve[i + 1] - curve[i]) * fraction;
-            }
-        }
-        return 0f;
-    }
-
-    private void releaseEqualizer() {
-        if (equalizer != null) {
-            try { equalizer.setEnabled(false); } catch (Exception ignored) { }
-            try { equalizer.release(); } catch (Exception ignored) { }
-            equalizer = null;
-        }
-        bandSliders = null;
-        bandValues = null;
-    }
-
-    private void releaseAudio() {
-        releaseEqualizer();
-        if (player != null) {
-            try { player.setOnPreparedListener(null); } catch (Exception ignored) { }
-            try { player.release(); } catch (Exception ignored) { }
-            player = null;
-        }
-    }
-
-    private void updateBandLabel(short band, short milliBel) {
-        if (bandValues == null || band < 0 || band >= bandValues.length) return;
-        bandValues[band].setText(String.format(Locale.getDefault(), "%+.1f dB", milliBel / 100f));
     }
 
     private void addSectionTitle(LinearLayout root, String title, String subtitle) {
@@ -439,17 +370,6 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(-1, -2);
         subtitleParams.topMargin = dp(5);
         root.addView(subtitleView, subtitleParams);
-    }
-
-    private Button button(String label, boolean primary) {
-        Button button = new Button(this);
-        button.setText(label);
-        button.setTextSize(10);
-        button.setTextColor(primary ? BG : ACCENT);
-        button.setAllCaps(false);
-        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        button.setBackground(round(primary ? ACCENT : PANEL_ALT, 14));
-        return button;
     }
 
     private TextView text(String value, int sp, int color, boolean bold) {
