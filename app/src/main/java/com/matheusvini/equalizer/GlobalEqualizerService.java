@@ -10,7 +10,9 @@ import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.media.audiofx.Equalizer;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 
 import java.util.Locale;
 
@@ -32,6 +34,7 @@ public class GlobalEqualizerService extends Service {
             {0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f}
     };
 
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private Equalizer equalizer;
     private boolean stopping;
@@ -95,44 +98,71 @@ public class GlobalEqualizerService extends Service {
         }
 
         try {
-            // Session 0 is Android's legacy global-output mix. The platform deprecates it
-            // and device vendors may reject or ignore it; never report success without control.
-            equalizer = new Equalizer(1000, 0);
-            equalizer.setControlStatusListener((effect, controlGranted) -> {
+            // The legacy global mix (session 0) is deprecated. Some manufacturers still
+            // expose it, while others reject it or give control to their own audio effects.
+            final Equalizer candidate = new Equalizer(1000, 0);
+            equalizer = candidate;
+            candidate.setControlStatusListener((effect, controlGranted) -> {
+                if (candidate != equalizer) return;
                 if (controlGranted) {
                     try {
-                        equalizer.setEnabled(true);
-                        saveBandInfo();
-                        applyCurrentProfile();
-                        reportSuccess();
-                    } catch (Exception e) {
-                        reportFailure("O sistema não permitiu ativar o equalizador global: " + safeMessage(e));
+                        enableCandidate(candidate);
+                    } catch (Exception error) {
+                        releaseEqualizer();
+                        reportFailure("O sistema não permitiu ativar o equalizador global: " + safeMessage(error));
                     }
                 } else {
                     prefs.edit().putBoolean("global_ok", false)
-                            .putString("status", "O controle do áudio foi assumido por outro efeito do sistema. O perfil continua salvo, mas não está ativo agora.")
+                            .putString("status", "O Android ou outro efeito do sistema não entregou o controle do áudio global a este app.")
                             .apply();
                     notifyStatus();
                     updateNotification("Aguardando controle do áudio");
                 }
             });
-            if (equalizer == null || !equalizer.hasControl()) {
-                reportFailure("Este celular não liberou o controle da saída global. Os perfis não conseguem alterar YouTube ou Spotify neste aparelho.");
-                releaseEqualizer();
-                stopForeground(true);
-                stopSelf();
-                return;
+
+            if (candidate.hasControl()) {
+                enableCandidate(candidate);
+            } else {
+                prefs.edit().putString("status", "Solicitando acesso ao áudio global do Android...")
+                        .putBoolean("global_ok", false).apply();
+                notifyStatus();
+                updateNotification("Solicitando acesso ao áudio global");
+
+                // Some audio-effect implementations grant control asynchronously.
+                // Give the framework time to notify us before reporting incompatibility.
+                handler.postDelayed(() -> {
+                    if (candidate != equalizer) return;
+                    try {
+                        if (candidate.hasControl()) {
+                            enableCandidate(candidate);
+                        } else {
+                            releaseEqualizer();
+                            reportFailure("O M34 não liberou o efeito na saída global. A permissão de áudio está incluída; o firmware pode bloquear a sessão global 0. Sem suporte do sistema, um app comum não consegue forçar o processamento de YouTube e Spotify.");
+                            stopForeground(true);
+                            stopSelf();
+                        }
+                    } catch (Exception error) {
+                        releaseEqualizer();
+                        reportFailure("Falha ao ativar a saída global: " + safeMessage(error));
+                        stopForeground(true);
+                        stopSelf();
+                    }
+                }, 1500L);
             }
-            equalizer.setEnabled(true);
-            saveBandInfo();
-            applyCurrentProfile();
-            reportSuccess();
         } catch (Exception | LinkageError error) {
             releaseEqualizer();
             reportFailure("Equalização global não suportada pelo sistema deste celular: " + safeMessage(error));
             stopForeground(true);
             stopSelf();
         }
+    }
+
+    private void enableCandidate(Equalizer candidate) throws Exception {
+        if (candidate != equalizer || !candidate.hasControl()) return;
+        candidate.setEnabled(true);
+        saveBandInfo();
+        applyCurrentProfile();
+        reportSuccess();
     }
 
     private void applyCurrentProfile() {
@@ -164,7 +194,8 @@ public class GlobalEqualizerService extends Service {
                 equalizer.setBandLevel(band, (short) levelMb);
                 prefs.edit().putInt("band_level_" + band, levelMb).apply();
             }
-            prefs.edit().putString("status", "Perfil aplicado ao mix global. Abra YouTube ou Spotify para verificar se este aparelho respeita o efeito de saída global.").putBoolean("global_ok", true).apply();
+            prefs.edit().putString("status", "Perfil aplicado ao mix global. Teste no YouTube ou Spotify para confirmar se o firmware encaminha esses áudios pelo efeito.")
+                    .putBoolean("global_ok", true).apply();
             notifyStatus();
             updateNotification("Ativo • " + profileName(profile));
         } catch (Exception error) {
@@ -225,7 +256,7 @@ public class GlobalEqualizerService extends Service {
         saveBandInfo();
         int profile = prefs.getInt("profile", 0);
         prefs.edit().putBoolean("enabled", true).putBoolean("global_ok", true)
-                .putString("status", "Mix global controlado. O efeito está habilitado; alguns aparelhos podem restringir quais rotas ou apps recebem o processamento.")
+                .putString("status", "Mix global controlado. Teste no YouTube e Spotify: alguns caminhos de áudio do Android podem não passar pelo efeito global.")
                 .apply();
         notifyStatus();
         updateNotification("Ativo • " + profileName(profile));
@@ -240,6 +271,7 @@ public class GlobalEqualizerService extends Service {
 
     private void disableAndStop(String message) {
         stopping = true;
+        handler.removeCallbacksAndMessages(null);
         releaseEqualizer();
         prefs.edit().putBoolean("enabled", false).putBoolean("global_ok", false)
                 .putString("status", message).apply();
@@ -327,12 +359,12 @@ public class GlobalEqualizerService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        // Foreground service stays active when the user swipes the activity away.
         super.onTaskRemoved(rootIntent);
     }
 
     @Override
     public void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
         releaseEqualizer();
         if (!stopping && prefs != null && prefs.getBoolean("enabled", false)) {
             prefs.edit().putBoolean("global_ok", false)
