@@ -1,0 +1,3 @@
+<resources>
+    <string name="global_eq_service_description">Mantém o equalizador global selecionado pelo usuário ativo em segundo plano.</string>
+</resources>
