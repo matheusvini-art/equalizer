@@ -31,8 +31,8 @@ public class GlobalEqualizerService extends Service {
             {0.6f, 1.4f, 1.7f, 0.8f, 0.1f, -0.2f, 0.2f, 0.6f, 0.8f, 0.4f},
             {0.4f, 1.0f, 1.2f, 0.5f, 0.3f, 0.8f, 1.3f, 1.0f, 0.5f, 0.2f},
             {0.3f, 0.9f, 1.2f, 0.5f, 0.0f, 0.1f, 0.5f, 1.0f, 1.4f, 1.0f},
-            {-0.6f, 0.2f, 0.8f, -0.2f, 0.0f, 0.3f, 0.5f, 0.4f, 0.2f, 0.0f},
-            {0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f}
+            {0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f},
+            {-0.6f, 0.2f, 0.8f, -0.2f, 0.0f, 0.3f, 0.5f, 0.4f, 0.2f, 0.0f}
     };
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -349,7 +349,7 @@ public class GlobalEqualizerService extends Service {
             case 0: return "JBL Signature";
             case 1: return "JBL Vocal";
             case 2: return "Sony Detail";
-            case 3: return "CK43N Optimized";
+            case 4: return "CK43N Optimized";
             default: return "Neutro";
         }
     }
