@@ -46,10 +46,10 @@ public class MainActivity extends Activity {
                     new float[]{0.4f, 1.0f, 1.2f, 0.5f, 0.3f, 0.8f, 1.3f, 1.0f, 0.5f, 0.2f}),
             new Profile("JBL Detail · Sony", "Grave controlado e mais definição nos detalhes",
                     new float[]{0.3f, 0.9f, 1.2f, 0.5f, 0.0f, 0.1f, 0.5f, 1.0f, 1.4f, 1.0f}),
-            new Profile("CK43N Optimized", "Grave firme sem embolar, médios presentes e agudos controlados",
-                    new float[]{-0.6f, 0.2f, 0.8f, -0.2f, 0.0f, 0.3f, 0.5f, 0.4f, 0.2f, 0.0f}),
             new Profile("Neutro", "Referência plana, sem reforço adicional",
-                    new float[]{0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f})
+                    new float[]{0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f}),
+            new Profile("CK43N Optimized", "Grave firme sem embolar, médios presentes e agudos controlados",
+                    new float[]{-0.6f, 0.2f, 0.8f, -0.2f, 0.0f, 0.3f, 0.5f, 0.4f, 0.2f, 0.0f})
     };
 
     private SharedPreferences prefs;
