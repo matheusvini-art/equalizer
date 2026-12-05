@@ -17,7 +17,7 @@ public class MainActivity extends Activity {
     private final int bg=Color.rgb(12,15,20), panel=Color.rgb(25,31,40), lime=Color.rgb(190,245,40);
     private PianoEngine engine;
     private NativeSynth sampled;
-    private boolean sampledReady=false;
+    private volatile boolean sampledReady=false;
     private MidiManager midi;
     private TextView status, patchName, lastNote;
     private PianoView pianoView;
@@ -84,9 +84,10 @@ public class MainActivity extends Activity {
         LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(16,12,16,12);card.setBackground(shape(panel,18));LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,0,1);cp.topMargin=8;root.addView(card,cp);
         TextView over=text("INSTRUMENTO",11,Color.LTGRAY,true);card.addView(over);
         patchName=text("Grand Piano",25,Color.WHITE,true);LinearLayout.LayoutParams pn=new LinearLayout.LayoutParams(-1,-2);pn.topMargin=3;card.addView(patchName,pn);
-        LinearLayout patches=new LinearLayout(this);LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,48);pp.topMargin=9;card.addView(patches,pp);
-        String[] names={"Grand Piano","Warm Piano","Stage Piano"};
-        for(int i=0;i<3;i++){final int ix=i;Button bt=new Button(this);bt.setText(names[i]);bt.setTextSize(11);bt.setAllCaps(false);bt.setTextColor(Color.WHITE);bt.setBackground(shape(i==patch?Color.rgb(67,87,25):Color.rgb(40,47,57),14));LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,-1,1);bp.setMargins(3,0,3,0);patches.addView(bt,bp);bt.setOnClickListener(v->{patch=ix;setTone(ix);patchName.setText(names[ix]);for(int j=0;j<patches.getChildCount();j++)patches.getChildAt(j).setBackground(shape(j==patch?Color.rgb(67,87,25):Color.rgb(40,47,57),14));});}
+        HorizontalScrollView patchScroll=new HorizontalScrollView(this);patchScroll.setHorizontalScrollBarEnabled(false);LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,50);pp.topMargin=9;card.addView(patchScroll,pp);
+        LinearLayout patches=new LinearLayout(this);patches.setOrientation(LinearLayout.HORIZONTAL);patchScroll.addView(patches);
+        String[] names={"Grand Piano","Warm Piano","Stage EP","Worship Pad","Strings","Church Organ","Choir"};
+        for(int i=0;i<names.length;i++){final int ix=i;Button bt=new Button(this);bt.setText(names[i]);bt.setTextSize(11);bt.setAllCaps(false);bt.setTextColor(Color.WHITE);bt.setMinWidth(112);bt.setBackground(shape(i==patch?Color.rgb(67,87,25):Color.rgb(40,47,57),14));LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-2,-1);bp.setMargins(3,0,5,0);patches.addView(bt,bp);bt.setOnClickListener(v->{patch=ix;setTone(ix);patchName.setText(names[ix]);for(int j=0;j<patches.getChildCount();j++)patches.getChildAt(j).setBackground(shape(j==patch?Color.rgb(67,87,25):Color.rgb(40,47,57),14));});}
         LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams ctr=new LinearLayout.LayoutParams(-1,54);ctr.topMargin=6;card.addView(controls,ctr);
         Button patchToggle=new Button(this);patchToggle.setText("SOM INTERNO: OFF");patchToggle.setTextSize(11);patchToggle.setAllCaps(false);patchToggle.setTextColor(lime);patchToggle.setBackground(shape(Color.rgb(40,47,57),12));controls.addView(patchToggle);patchToggle.setOnClickListener(v->{keyboardLocalSound=!keyboardLocalSound;setKeyboardLocalControl(keyboardLocalSound);patchToggle.setText("SOM INTERNO: "+(keyboardLocalSound?"ON":"OFF"));});
         Button connect=new Button(this);connect.setText("CONECTAR MIDI");connect.setTextSize(11);connect.setAllCaps(false);connect.setTextColor(lime);connect.setBackground(shape(Color.rgb(40,47,57),12));controls.addView(connect);connect.setOnClickListener(v->scanMidi());
@@ -101,21 +102,23 @@ public class MainActivity extends Activity {
     }
 
     private void initSampledEngine(){
-        try{
-            sampled=new NativeSynth();
-            sampledReady=sampled.initialize(this);
-            if(sampledReady){
-                if(engine!=null){engine.close();engine=null;}
-                sampled.setVolume(.80f);
-                sampled.setTone(patch);
-                status.setText("PIANO SAMPLED • PRONTO PARA TOCAR");
-            }else{
-                status.setText("PIANO PADRÃO • SINTETIZADOR DE RESERVA");
-            }
-        }catch(Throwable error){
-            sampledReady=false;
-            status.setText("PIANO PADRÃO • SINTETIZADOR DE RESERVA");
-        }
+        status.setText("CARREGANDO BANCO DE SONS…");
+        new Thread(() -> {
+            boolean ok=false;
+            try{
+                sampled=new NativeSynth();
+                ok=sampled.initialize(getApplicationContext());
+                if(ok){sampled.setVolume(.80f);sampled.setTone(patch);}
+            }catch(Throwable error){ok=false;}
+            final boolean ready=ok;
+            runOnUiThread(()->{
+                sampledReady=ready;
+                if(ready){
+                    if(engine!=null){engine.close();engine=null;}
+                    status.setText("BANCO DE PIANO PRONTO • MIDI DISPONÍVEL");
+                }else{status.setText("MODO DE RESERVA • SINTETIZADOR INTERNO");}
+            });
+        },"KeysWorship-AudioInit").start();
     }
     private void playNoteOn(int note,int velocity,int channel){
         if(sampledReady)sampled.noteOn(channel,note,velocity);
