@@ -1,0 +1,81 @@
+#include <jni.h>
+#include <mutex>
+#include <fluidsynth.h>
+
+static std::mutex gMutex;
+static fluid_settings_t* gSettings = nullptr;
+static fluid_synth_t* gSynth = nullptr;
+static fluid_audio_driver_t* gDriver = nullptr;
+static int gSoundFont = FLUID_FAILED;
+
+static void shutdownLocked() {
+    if (gDriver) { delete_fluid_audio_driver(gDriver); gDriver = nullptr; }
+    if (gSynth) {
+        if (gSoundFont != FLUID_FAILED) fluid_synth_sfunload(gSynth, gSoundFont, 1);
+        delete_fluid_synth(gSynth); gSynth = nullptr;
+    }
+    if (gSettings) { delete_fluid_settings(gSettings); gSettings = nullptr; }
+    gSoundFont = FLUID_FAILED;
+}
+extern "C" {
+JNIEXPORT jboolean JNICALL Java_com_keysworship_NativeSynth_nativeInit(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    if (gSynth && gDriver) return JNI_TRUE;
+    shutdownLocked();
+    gSettings = new_fluid_settings();
+    if (!gSettings) return JNI_FALSE;
+    fluid_settings_setnum(gSettings, "synth.sample-rate", 44100.0);
+    fluid_settings_setnum(gSettings, "synth.gain", 0.55);
+    fluid_settings_setint(gSettings, "synth.polyphony", 128);
+    fluid_settings_setnum(gSettings, "synth.cpu-cores", 4.0);
+    fluid_settings_setnum(gSettings, "audio.period-size", 256.0);
+    fluid_settings_setint(gSettings, "audio.periods", 2);
+    fluid_settings_setstr(gSettings, "audio.oboe.performance-mode", "LowLatency");
+    fluid_settings_setstr(gSettings, "audio.oboe.sharing-mode", "Shared");
+    gSynth = new_fluid_synth(gSettings);
+    if (!gSynth) { shutdownLocked(); return JNI_FALSE; }
+    gDriver = new_fluid_audio_driver(gSettings, gSynth);
+    if (!gDriver) { shutdownLocked(); return JNI_FALSE; }
+    fluid_synth_set_reverb(gSynth, 0.25, 0.25, 80.0, 0.28);
+    fluid_synth_set_chorus(gSynth, 3, 0.12, 0.25, 8.0, FLUID_CHORUS_SINE);
+    return JNI_TRUE;
+}
+JNIEXPORT jboolean JNICALL Java_com_keysworship_NativeSynth_nativeLoadSoundFont(JNIEnv* env, jclass, jstring path) {
+    if (!path) return JNI_FALSE;
+    const char* file = env->GetStringUTFChars(path, nullptr);
+    std::lock_guard<std::mutex> lock(gMutex);
+    if (!gSynth) { env->ReleaseStringUTFChars(path, file); return JNI_FALSE; }
+    int id = fluid_synth_sfload(gSynth, file, 1);
+    env->ReleaseStringUTFChars(path, file);
+    if (id == FLUID_FAILED) return JNI_FALSE;
+    gSoundFont = id;
+    for (int ch=0; ch<16; ++ch) fluid_synth_program_change(gSynth, ch, 0);
+    return JNI_TRUE;
+}
+JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeNoteOn(JNIEnv*, jclass, jint ch, jint note, jint velocity) {
+    std::lock_guard<std::mutex> lock(gMutex); if (gSynth) fluid_synth_noteon(gSynth, ch & 15, note & 127, velocity & 127);
+}
+JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeNoteOff(JNIEnv*, jclass, jint ch, jint note) {
+    std::lock_guard<std::mutex> lock(gMutex); if (gSynth) fluid_synth_noteoff(gSynth, ch & 15, note & 127);
+}
+JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeCC(JNIEnv*, jclass, jint ch, jint cc, jint value) {
+    std::lock_guard<std::mutex> lock(gMutex); if (gSynth) fluid_synth_cc(gSynth, ch & 15, cc & 127, value & 127);
+}
+JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativePitchBend(JNIEnv*, jclass, jint ch, jint value) {
+    std::lock_guard<std::mutex> lock(gMutex); if (gSynth) fluid_synth_pitch_bend(gSynth, ch & 15, value & 16383);
+}
+JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeGain(JNIEnv*, jclass, jfloat value) {
+    std::lock_guard<std::mutex> lock(gMutex); if (gSynth) fluid_synth_set_gain(gSynth, value);
+}
+JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeTone(JNIEnv*, jclass, jint tone) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    if (!gSynth) return;
+    double room = tone == 1 ? 0.18 : (tone == 2 ? 0.34 : 0.25);
+    double level = tone == 1 ? 0.18 : (tone == 2 ? 0.38 : 0.28);
+    fluid_synth_set_reverb(gSynth, room, 0.28, 85.0, level);
+    fluid_synth_set_chorus(gSynth, 3, tone == 1 ? 0.05 : (tone == 2 ? 0.18 : 0.12), 0.25, 8.0, FLUID_CHORUS_SINE);
+}
+JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeShutdown(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lock(gMutex); shutdownLocked();
+}
+}
