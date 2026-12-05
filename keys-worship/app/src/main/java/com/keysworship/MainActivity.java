@@ -6,6 +6,9 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.media.midi.*;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.content.SharedPreferences;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -28,6 +31,13 @@ public class MainActivity extends Activity {
     private final Map<Integer,MidiDevice> opened=new HashMap<>();
     private final Map<Integer,MidiInputPort> inputPorts=new HashMap<>();
     private boolean keyboardLocalSound=false;
+    private int performanceMode=0, secondaryPatch=4, splitPoint=60, velocityCurve=0;
+    private boolean recording=false, playingRecording=false;
+    private long recordingStart=0;
+    private final ArrayList<RecordedEvent> take=new ArrayList<>();
+    private final Handler playbackHandler=new Handler(Looper.getMainLooper());
+    private Runnable playbackRunnable;
+    private float layerBalance=.5f;
     private final MidiReceiver receiver=new MidiReceiver(){
         @Override public void onSend(byte[] data,int offset,int count,long timestamp){
             for(int i=offset;i<offset+count;){
@@ -103,6 +113,10 @@ public class MainActivity extends Activity {
         Button downOct=new Button(this);downOct.setText("− OIT");downOct.setTextSize(10);downOct.setAllCaps(false);downOct.setTextColor(Color.WHITE);downOct.setBackground(shape(Color.rgb(40,47,57),12));noteTools.addView(downOct,new LinearLayout.LayoutParams(64,-1));downOct.setOnClickListener(v->{octaveShift=Math.max(-3,octaveShift-1);});
         Button upOct=new Button(this);upOct.setText("+ OIT");upOct.setTextSize(10);upOct.setAllCaps(false);upOct.setTextColor(Color.WHITE);upOct.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams uop=new LinearLayout.LayoutParams(64,-1);uop.leftMargin=4;noteTools.addView(upOct,uop);upOct.setOnClickListener(v->{octaveShift=Math.min(3,octaveShift+1);});
         Button fx=new Button(this);fx.setText("FX");fx.setTextSize(11);fx.setAllCaps(false);fx.setTextColor(lime);fx.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams fxp=new LinearLayout.LayoutParams(52,-1);fxp.leftMargin=4;noteTools.addView(fx,fxp);fx.setOnClickListener(v->showEffectsDialog());
+        Button live=new Button(this);live.setText("LIVE");live.setTextSize(10);live.setAllCaps(false);live.setTextColor(lime);live.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(56,-1);lp.leftMargin=4;noteTools.addView(live,lp);live.setOnClickListener(v->showPerformanceDialog());
+        Button set=new Button(this);set.setText("SET");set.setTextSize(10);set.setAllCaps(false);set.setTextColor(lime);set.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(48,-1);sp.leftMargin=4;noteTools.addView(set,sp);set.setOnClickListener(v->showSetlistDialog());
+        Button rec=new Button(this);rec.setText("REC");rec.setTextSize(10);rec.setAllCaps(false);rec.setTextColor(Color.WHITE);rec.setBackground(shape(Color.rgb(110,35,35),12));LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(48,-1);rp.leftMargin=4;noteTools.addView(rec,rp);rec.setOnClickListener(v->{recording=!recording;if(recording){take.clear();recordingStart=android.os.SystemClock.elapsedRealtime();rec.setText("STOP");}else rec.setText("REC");});
+        Button play=new Button(this);play.setText("▶");play.setTextSize(10);play.setAllCaps(false);play.setTextColor(Color.WHITE);play.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams pp2=new LinearLayout.LayoutParams(42,-1);pp2.leftMargin=4;noteTools.addView(play,pp2);play.setOnClickListener(v->playTake());
         Button mix=new Button(this);mix.setText("MIX");mix.setTextSize(10);mix.setAllCaps(false);mix.setTextColor(lime);mix.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams mxp=new LinearLayout.LayoutParams(52,-1);mxp.leftMargin=4;noteTools.addView(mix,mxp);mix.setOnClickListener(v->showMixerDialog());
         pianoView=new PianoView(this);LinearLayout.LayoutParams kp=new LinearLayout.LayoutParams(-1,0,1);kp.topMargin=4;root.addView(pianoView,kp);
         TextView foot=text("ÁUDIO DO CELULAR  •  MIDI USB  •  SEM INTERNET",9,Color.GRAY,false);foot.setGravity(Gravity.CENTER);root.addView(foot,new LinearLayout.LayoutParams(-1,20));
@@ -148,13 +162,13 @@ public class MainActivity extends Activity {
         },"KeysWorship-AudioInit").start();
     }
     private void playNoteOn(int note,int velocity,int channel){
-        int shifted=Math.max(0,Math.min(127,note+octaveShift*12));
-        if(sampledReady)sampled.noteOn(channel,shifted,velocity);
-        else if(engine!=null)engine.noteOn(shifted,velocity,channel);
+        int shifted=Math.max(0,Math.min(127,note+octaveShift*12));int vel=shapeVelocity(velocity);recordEvent(true,note,velocity,channel);
+        if(sampledReady){if(performanceMode==1){sampled.noteOn(0,shifted,vel);sampled.noteOn(1,shifted,vel);}else if(performanceMode==2)sampled.noteOn(shifted>=splitPoint?0:1,shifted,vel);else sampled.noteOn(channel,shifted,vel);}
+        else if(engine!=null)engine.noteOn(shifted,vel,channel);
     }
     private void playNoteOff(int note,int channel){
-        int shifted=Math.max(0,Math.min(127,note+octaveShift*12));
-        if(sampledReady)sampled.noteOff(channel,shifted);
+        int shifted=Math.max(0,Math.min(127,note+octaveShift*12));recordEvent(false,note,0,channel);
+        if(sampledReady){if(performanceMode==1){sampled.noteOff(0,shifted);sampled.noteOff(1,shifted);}else if(performanceMode==2)sampled.noteOff(shifted>=splitPoint?0:1,shifted);else sampled.noteOff(channel,shifted);}
         else if(engine!=null)engine.noteOff(shifted,channel);
     }
     private void setSustainState(boolean enabled){
@@ -166,10 +180,20 @@ public class MainActivity extends Activity {
         else if(engine!=null)engine.setVolume(value);
     }
     private void setTone(int tone){
-        if(sampledReady){sampled.setTone(tone);sampled.setEffects(reverbAmount,chorusAmount);if(performanceMode==1||performanceMode==2){sampled.setChannelTone(0,patch);sampled.setChannelTone(1,secondaryPatch);}}
+        if(sampledReady){sampled.setTone(tone);sampled.setEffects(reverbAmount,chorusAmount);if(performanceMode!=0){sampled.setChannelTone(0,patch);sampled.setChannelTone(1,secondaryPatch);}}
         else if(engine!=null)engine.setPatch(tone);
     }
 
+    private int shapeVelocity(int v){float x=Math.max(0,Math.min(127,v))/127f;if(velocityCurve==1)x=(float)Math.pow(x,.72);else if(velocityCurve==2)x=x*x;return Math.max(1,Math.round(x*127));}
+    private void recordEvent(boolean on,int n,int v,int ch){if(recording&&!playingRecording)take.add(new RecordedEvent(on,n,v,ch,android.os.SystemClock.elapsedRealtime()-recordingStart));}
+    private static class RecordedEvent{boolean on;int note,velocity,channel;long time;RecordedEvent(boolean o,int n,int v,int c,long t){on=o;note=n;velocity=v;channel=c;time=t;}}
+    private void playTake(){if(playingRecording){playingRecording=false;if(playbackRunnable!=null)playbackHandler.removeCallbacks(playbackRunnable);return;}if(take.isEmpty()){Toast.makeText(this,"Grave uma execução primeiro",0).show();return;}playingRecording=true;long start=android.os.SystemClock.elapsedRealtime();ArrayList<RecordedEvent> copy=new ArrayList<>(take);int[] ix={0};playbackRunnable=new Runnable(){public void run(){if(!playingRecording)return;long elapsed=android.os.SystemClock.elapsedRealtime()-start;while(ix[0]<copy.size()&&copy.get(ix[0]).time<=elapsed){RecordedEvent e=copy.get(ix[0]++);if(e.on)playNoteOn(e.note,e.velocity,e.channel);else playNoteOff(e.note,e.channel);}if(ix[0]>=copy.size()){playingRecording=false;return;}playbackHandler.postDelayed(this,Math.max(1,Math.min(20,copy.get(ix[0]).time-elapsed)));}};playbackHandler.post(playbackRunnable);}
+    private void showPerformanceDialog(){String[] m={"Single","Layer (dois timbres juntos)","Split (grave/agudo)"};new android.app.AlertDialog.Builder(this).setTitle("MODO LIVE").setSingleChoiceItems(m,performanceMode,(d,w)->{performanceMode=w;d.dismiss();if(w==1||w==2)showSecondaryPatchDialog();else setTone(patch);}).setNegativeButton("Curva de velocity",(d,w)->showVelocityDialog()).setPositiveButton("Mixer",(d,w)->showMixerDialog()).show();}
+    private void showSecondaryPatchDialog(){String[] n={"Grand Piano","Bright Piano","Stage EP","Worship Pad","Strings","Church Organ","Choir"};new android.app.AlertDialog.Builder(this).setTitle(performanceMode==1?"SEGUNDO TIMBRE":"PONTO DE SPLIT").setItems(performanceMode==1?n:new String[]{"Dó 3","Dó 4","Dó 5"},(d,w)->{if(performanceMode==1){secondaryPatch=w;if(sampledReady){sampled.setChannelTone(0,patch);sampled.setChannelTone(1,secondaryPatch);}}else{splitPoint=48+w*12;showSplitPatchDialog();}}).show();}
+    private void showSplitPatchDialog(){String[] n={"Grand Piano","Bright Piano","Stage EP","Worship Pad","Strings","Church Organ","Choir"};new android.app.AlertDialog.Builder(this).setTitle("TIMBRE DA REGIÃO GRAVE").setItems(n,(d,w)->{secondaryPatch=w;if(sampledReady){sampled.setChannelTone(0,patch);sampled.setChannelTone(1,secondaryPatch);}}).show();}
+    private void showVelocityDialog(){String[] n={"Natural","Leve","Pesada"};new android.app.AlertDialog.Builder(this).setTitle("VELOCITY").setSingleChoiceItems(n,velocityCurve,(d,w)->{velocityCurve=w;d.dismiss();}).show();}
+    private void showMixerDialog(){LinearLayout b=new LinearLayout(this);b.setOrientation(1);b.setPadding(24,12,24,8);b.addView(text("BALANÇO DOS DOIS TIMBRES",12,Color.WHITE,true));SeekBar s=new SeekBar(this);s.setMax(100);s.setProgress((int)(layerBalance*100));b.addView(s);s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar x,int p,boolean u){if(u&&sampledReady){layerBalance=p/100f;sampled.controlChange(0,7,Math.round(127*(1-layerBalance)));sampled.controlChange(1,7,Math.round(127*layerBalance));}}public void onStartTrackingTouch(SeekBar x){}public void onStopTrackingTouch(SeekBar x){}});new android.app.AlertDialog.Builder(this).setTitle("MIXER").setView(b).setPositiveButton("OK",null).show();}
+    private void showSetlistDialog(){SharedPreferences p=getSharedPreferences("keys_worship_setlist",MODE_PRIVATE);String[] slots=new String[8];for(int i=0;i<8;i++){String v=p.getString("s"+i,null);slots[i]=v==null?"Banco "+(i+1)+" • vazio":"Banco "+(i+1)+" • "+v.split(",")[0];}new android.app.AlertDialog.Builder(this).setTitle("SETLIST • TOQUE PARA SALVAR/CARREGAR").setItems(slots,(d,i)->{String v=p.getString("s"+i,null);if(v==null){p.edit().putString("s"+i,patch+","+secondaryPatch+","+performanceMode+","+splitPoint+","+velocityCurve+","+reverbAmount+","+chorusAmount+","+octaveShift).apply();Toast.makeText(this,"Preset salvo",0).show();}else{try{String[] a=v.split(",");patch=Integer.parseInt(a[0]);secondaryPatch=Integer.parseInt(a[1]);performanceMode=Integer.parseInt(a[2]);splitPoint=Integer.parseInt(a[3]);velocityCurve=Integer.parseInt(a[4]);reverbAmount=Float.parseFloat(a[5]);chorusAmount=Float.parseFloat(a[6]);octaveShift=Integer.parseInt(a[7]);setTone(patch);patchName.setText(new String[]{"Grand Piano","Bright Piano","Stage EP","Worship Pad","Strings","Church Organ","Choir"}[patch]);if(sampledReady&&performanceMode!=0){sampled.setChannelTone(0,patch);sampled.setChannelTone(1,secondaryPatch);}Toast.makeText(this,"Preset carregado",0).show();}catch(Exception e){Toast.makeText(this,"Preset inválido",0).show();}}}).show();}
     // MIDI CC 122 (Local Control) alterna o gerador de som interno do teclado.
     private void setKeyboardLocalControl(boolean enabled){
         byte value=(byte)(enabled?127:0);
