@@ -21,6 +21,8 @@ public class MainActivity extends Activity {
     private int patch=0;
     private boolean sustain=false;
     private final Map<Integer,MidiDevice> opened=new HashMap<>();
+    private final Map<Integer,MidiInputPort> inputPorts=new HashMap<>();
+    private boolean keyboardLocalSound=false;
     private final MidiReceiver receiver=new MidiReceiver(){
         @Override public void onSend(byte[] data,int offset,int count,long timestamp){
             for(int i=offset;i<offset+count;){
@@ -82,6 +84,7 @@ public class MainActivity extends Activity {
         String[] names={"Grand Piano","Warm Piano","Stage Piano"};
         for(int i=0;i<3;i++){final int ix=i;Button bt=new Button(this);bt.setText(names[i]);bt.setTextSize(11);bt.setAllCaps(false);bt.setTextColor(Color.WHITE);bt.setBackground(shape(i==patch?Color.rgb(67,87,25):Color.rgb(40,47,57),14));LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,-1,1);bp.setMargins(3,0,3,0);patches.addView(bt,bp);bt.setOnClickListener(v->{patch=ix;engine.setPatch(ix);patchName.setText(names[ix]);for(int j=0;j<patches.getChildCount();j++)patches.getChildAt(j).setBackground(shape(j==patch?Color.rgb(67,87,25):Color.rgb(40,47,57),14));});}
         LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams ctr=new LinearLayout.LayoutParams(-1,54);ctr.topMargin=6;card.addView(controls,ctr);
+        Button patchToggle=new Button(this);patchToggle.setText("SOM INTERNO: OFF");patchToggle.setTextSize(11);patchToggle.setAllCaps(false);patchToggle.setTextColor(lime);patchToggle.setBackground(shape(Color.rgb(40,47,57),12));controls.addView(patchToggle);patchToggle.setOnClickListener(v->{keyboardLocalSound=!keyboardLocalSound;setKeyboardLocalControl(keyboardLocalSound);patchToggle.setText("SOM INTERNO: "+(keyboardLocalSound?"ON":"OFF"));});
         Button connect=new Button(this);connect.setText("CONECTAR MIDI");connect.setTextSize(11);connect.setAllCaps(false);connect.setTextColor(lime);connect.setBackground(shape(Color.rgb(40,47,57),12));controls.addView(connect);connect.setOnClickListener(v->scanMidi());
         Button hold=new Button(this);hold.setText("SUSTAIN: OFF");hold.setTextSize(11);hold.setAllCaps(false);hold.setTextColor(Color.WHITE);hold.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(-2,-1);hp.leftMargin=8;controls.addView(hold,hp);hold.setOnClickListener(v->{sustain=!sustain;engine.setSustain(sustain);hold.setText("SUSTAIN: "+(sustain?"ON":"OFF"));});
         View sp=new View(this);controls.addView(sp,new LinearLayout.LayoutParams(0,1,1));
@@ -90,6 +93,17 @@ public class MainActivity extends Activity {
         TextView hint=text("TOQUE NAS TECLAS OU CONECTE O SMK-37 VIA USB-C / OTG",10,Color.LTGRAY,true);LinearLayout.LayoutParams hnp=new LinearLayout.LayoutParams(-1,-2);hnp.topMargin=10;root.addView(hint,hnp);
         PianoView keys=new PianoView(this);LinearLayout.LayoutParams kp=new LinearLayout.LayoutParams(-1,0,1);kp.topMargin=6;root.addView(keys,kp);
         TextView foot=text("ÁUDIO DO CELULAR  •  MIDI USB  •  SEM INTERNET",9,Color.GRAY,false);foot.setGravity(Gravity.CENTER);root.addView(foot,new LinearLayout.LayoutParams(-1,20));
+    }
+
+    // MIDI CC 122 (Local Control) alterna o gerador de som interno do teclado.
+    private void setKeyboardLocalControl(boolean enabled){
+        byte value=(byte)(enabled?127:0);
+        for(MidiInputPort port:inputPorts.values()){
+            for(int ch=0;ch<16;ch++){
+                byte[] msg={(byte)(0xB0|ch),(byte)122,value};
+                try{port.send(msg,0,msg.length,android.os.SystemClock.uptimeMillis()*1000L);}catch(IOException ignored){}
+            }
+        }
     }
 
     private void scanMidi(){
@@ -105,7 +119,10 @@ public class MainActivity extends Activity {
                 opened.put(info.getId(),device);
                 for(MidiDeviceInfo.PortInfo p:info.getPorts())if(p.getType()==MidiDeviceInfo.PortInfo.TYPE_OUTPUT){
                     MidiOutputPort port=device.openOutputPort(p.getPortNumber());if(port!=null)port.connect(receiver);
+                } else if(p.getType()==MidiDeviceInfo.PortInfo.TYPE_INPUT){
+                    MidiInputPort in=device.openInputPort(p.getPortNumber());if(in!=null)inputPorts.put(info.getId(),in);
                 }
+                setKeyboardLocalControl(false);
                 runOnUiThread(()->status.setText("MIDI conectado: "+info.getProperties().getString(MidiDeviceInfo.PROPERTY_NAME)));
             },null);
         }
@@ -128,6 +145,6 @@ public class MainActivity extends Activity {
         }
         class PaintCompat{android.graphics.Paint p=new android.graphics.Paint(3);}
     }
-    @Override protected void onDestroy(){super.onDestroy();for(MidiDevice d:opened.values())try{d.close();}catch(IOException ignored){}engine.close();}
+    @Override protected void onDestroy(){super.onDestroy();for(MidiInputPort p:inputPorts.values())try{p.close();}catch(IOException ignored){}for(MidiDevice d:opened.values())try{d.close();}catch(IOException ignored){}engine.close();}
     static class GradientDrawableBg extends android.graphics.drawable.GradientDrawable{GradientDrawableBg(int c,int r){setColor(c);setCornerRadius(r);}}
 }
