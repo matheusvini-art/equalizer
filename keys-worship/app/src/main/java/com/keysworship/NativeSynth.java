@@ -1,0 +1,50 @@
+package com.keysworship;
+
+import android.content.Context;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+
+final class NativeSynth {
+    static { System.loadLibrary("keysynth"); }
+    private boolean ready;
+    boolean initialize(Context context) {
+        try {
+            nativeInit();
+            File sf = new File(context.getFilesDir(), "KawaiStereoGrand.sf3");
+            if (!sf.exists() || sf.length() < 100000) {
+                try (InputStream in = context.getAssets().open("KawaiStereoGrand.sf3");
+                     FileOutputStream out = new FileOutputStream(sf)) {
+                    byte[] buffer = new byte[16384];
+                    int n;
+                    while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                }
+            }
+            ready = nativeLoadSoundFont(sf.getAbsolutePath());
+            if (!ready) nativeShutdown();
+            return ready;
+        } catch (Throwable error) {
+            try { nativeShutdown(); } catch (Throwable ignored) {}
+            ready = false;
+            return false;
+        }
+    }
+    void noteOn(int channel, int note, int velocity) { if (ready) nativeNoteOn(channel, note, velocity); }
+    void noteOff(int channel, int note) { if (ready) nativeNoteOff(channel, note); }
+    void controlChange(int channel, int cc, int value) { if (ready) nativeCC(channel, cc, value); }
+    void pitchBend(int channel, int value) { if (ready) nativePitchBend(channel, value); }
+    void setVolume(float value) { if (ready) nativeGain(Math.max(0f, Math.min(1f, value)) * 0.8f); }
+    void setTone(int tone) { if (ready) nativeTone(tone); }
+    void setSustain(boolean enabled) { for (int ch=0; ch<16; ch++) controlChange(ch, 64, enabled ? 127 : 0); }
+    void close() { if (ready) nativeShutdown(); ready = false; }
+
+    private static native boolean nativeInit();
+    private static native boolean nativeLoadSoundFont(String path);
+    private static native void nativeNoteOn(int channel, int note, int velocity);
+    private static native void nativeNoteOff(int channel, int note);
+    private static native void nativeCC(int channel, int controller, int value);
+    private static native void nativePitchBend(int channel, int value);
+    private static native void nativeGain(float value);
+    private static native void nativeTone(int tone);
+    private static native void nativeShutdown();
+}
