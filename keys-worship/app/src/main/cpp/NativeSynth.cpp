@@ -27,7 +27,7 @@ JNIEXPORT jboolean JNICALL Java_com_keysworship_NativeSynth_nativeInit(JNIEnv*, 
     fluid_settings_setnum(gSettings, "synth.sample-rate", 44100.0);
     fluid_settings_setnum(gSettings, "synth.gain", 0.55);
     fluid_settings_setint(gSettings, "synth.polyphony", 128);
-    fluid_settings_setnum(gSettings, "synth.cpu-cores", 4.0);
+    fluid_settings_setint(gSettings, "synth.cpu-cores", 4);
     fluid_settings_setnum(gSettings, "audio.period-size", 256.0);
     fluid_settings_setint(gSettings, "audio.periods", 2);
     fluid_settings_setstr(gSettings, "audio.oboe.performance-mode", "LowLatency");
@@ -37,7 +37,7 @@ JNIEXPORT jboolean JNICALL Java_com_keysworship_NativeSynth_nativeInit(JNIEnv*, 
     gDriver = new_fluid_audio_driver(gSettings, gSynth);
     if (!gDriver) { shutdownLocked(); return JNI_FALSE; }
     fluid_synth_set_reverb(gSynth, 0.25, 0.25, 80.0, 0.28);
-    fluid_synth_set_chorus(gSynth, 3, 0.12, 0.25, 8.0, FLUID_CHORUS_SINE);
+    fluid_synth_set_chorus(gSynth, 3, 0.12, 0.25, 8.0, FLUID_CHORUS_MOD_SINE);
     return JNI_TRUE;
 }
 JNIEXPORT jboolean JNICALL Java_com_keysworship_NativeSynth_nativeLoadSoundFont(JNIEnv* env, jclass, jstring path) {
@@ -73,7 +73,7 @@ JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeTone(JNIEnv*, jcla
     double room = tone == 1 ? 0.18 : (tone == 2 ? 0.34 : 0.25);
     double level = tone == 1 ? 0.18 : (tone == 2 ? 0.38 : 0.28);
     fluid_synth_set_reverb(gSynth, room, 0.28, 85.0, level);
-    fluid_synth_set_chorus(gSynth, 3, tone == 1 ? 0.05 : (tone == 2 ? 0.18 : 0.12), 0.25, 8.0, FLUID_CHORUS_SINE);
+    fluid_synth_set_chorus(gSynth, 3, tone == 1 ? 0.05 : (tone == 2 ? 0.18 : 0.12), 0.25, 8.0, FLUID_CHORUS_MOD_SINE);
 }
 JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeShutdown(JNIEnv*, jclass) {
     std::lock_guard<std::mutex> lock(gMutex); shutdownLocked();
