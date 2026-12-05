@@ -17,7 +17,7 @@ public class MainActivity extends Activity {
     private final int bg=Color.rgb(12,15,20), panel=Color.rgb(25,31,40), lime=Color.rgb(190,245,40);
     private PianoEngine engine;
     private MidiManager midi;
-    private TextView status, patchName;
+    private TextView status, patchName, lastNote;\n    private PianoView pianoView;
     private int patch=0;
     private boolean sustain=false;
     private final Map<Integer,MidiDevice> opened=new HashMap<>();
@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
                 if(cmd==0x90||cmd==0x80){
                     if(i+1>=offset+count) break;
                     int note=data[i++]&127, vel=data[i++]&127;
-                    if(cmd==0x90&&vel>0) engine.noteOn(note,vel,ch); else engine.noteOff(note,ch);
+                    if(cmd==0x90&&vel>0){engine.noteOn(note,vel,ch);showPlayedNote(note,true);} else {engine.noteOff(note,ch);showPlayedNote(note,false);}
                 } else if(cmd==0xB0){
                     if(i+1>=offset+count) break;
                     int cc=data[i++]&127,val=data[i++]&127;
@@ -128,7 +128,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private class PianoView extends View{
+    private void showPlayedNote(int note,boolean pressed){\n        runOnUiThread(()->{if(lastNote!=null&&pressed){String[] names={"DÓ","DÓ♯","RÉ","RÉ♯","MI","FÁ","FÁ♯","SOL","SOL♯","LÁ","LÁ♯","SI"};lastNote.setText(names[note%12]+" "+(note/12-1)+"  •  MIDI "+note);}\n            if(pianoView!=null){if(pressed)pianoView.down.add(note);else pianoView.down.remove(note);pianoView.invalidate();}});\n    }\n\n    private class PianoView extends View{
         private final PaintCompat paint=new PaintCompat();
         private final int first=48, count=24;private final Set<Integer> down=new HashSet<>();
         PianoView(Context c){super(c);setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
@@ -140,8 +140,8 @@ public class MainActivity extends Activity {
         private boolean isBlack(int n){int k=n%12;return k==1||k==3||k==6||k==8||k==10;}
         @Override public boolean onTouchEvent(MotionEvent e){
             float w=getWidth()/(float)count;int idx=Math.max(0,Math.min(count-1,(int)(e.getX()/w)));int note=first+idx;
-            if(e.getAction()==MotionEvent.ACTION_DOWN||e.getAction()==MotionEvent.ACTION_MOVE){if(!down.contains(note)){down.add(note);engine.noteOn(note,100,0);invalidate();}return true;}
-            if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_CANCEL){for(int n:down)engine.noteOff(n,0);down.clear();invalidate();return true;}return true;
+            if(e.getAction()==MotionEvent.ACTION_DOWN||e.getAction()==MotionEvent.ACTION_MOVE){if(!down.contains(note)){down.add(note);engine.noteOn(note,100,0);showPlayedNote(note,true);invalidate();}return true;}
+            if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_CANCEL){for(int n:down){engine.noteOff(n,0);showPlayedNote(n,false);}down.clear();invalidate();return true;}return true;
         }
         class PaintCompat{android.graphics.Paint p=new android.graphics.Paint(3);}
     }
