@@ -22,6 +22,8 @@ public class MainActivity extends Activity {
     private TextView status, patchName, lastNote;
     private PianoView pianoView;
     private int patch=0;
+    private int octaveShift=0;
+    private float reverbAmount=0.40f, chorusAmount=0.20f;
     private boolean sustain=false;
     private final Map<Integer,MidiDevice> opened=new HashMap<>();
     private final Map<Integer,MidiInputPort> inputPorts=new HashMap<>();
@@ -96,9 +98,24 @@ public class MainActivity extends Activity {
         TextView vol=text("VOLUME",10,Color.LTGRAY,true);controls.addView(vol);
         SeekBar volume=new SeekBar(this);volume.setMax(100);volume.setProgress(80);LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(150,-2);vp.leftMargin=8;controls.addView(volume,vp);volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean u){setEngineVolume(p/100f);}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
         TextView hint=text("TOQUE NAS TECLAS OU CONECTE O SMK-37 VIA USB-C / OTG",10,Color.LTGRAY,true);LinearLayout.LayoutParams hnp=new LinearLayout.LayoutParams(-1,-2);hnp.topMargin=10;root.addView(hint,hnp);
-        lastNote=text("AGUARDANDO NOTA  •  TOQUE UMA TECLA",14,lime,true);LinearLayout.LayoutParams lnp=new LinearLayout.LayoutParams(-1,30);lnp.topMargin=5;root.addView(lastNote,lnp);
+        LinearLayout noteTools=new LinearLayout(this);noteTools.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams ntp=new LinearLayout.LayoutParams(-1,42);ntp.topMargin=4;root.addView(noteTools,ntp);
+        lastNote=text("AGUARDANDO NOTA  •  TOQUE UMA TECLA",13,lime,true);noteTools.addView(lastNote,new LinearLayout.LayoutParams(0,-1,1));
+        Button downOct=new Button(this);downOct.setText("− OIT");downOct.setTextSize(10);downOct.setAllCaps(false);downOct.setTextColor(Color.WHITE);downOct.setBackground(shape(Color.rgb(40,47,57),12));noteTools.addView(downOct,new LinearLayout.LayoutParams(64,-1));downOct.setOnClickListener(v->{octaveShift=Math.max(-3,octaveShift-1);});
+        Button upOct=new Button(this);upOct.setText("+ OIT");upOct.setTextSize(10);upOct.setAllCaps(false);upOct.setTextColor(Color.WHITE);upOct.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams uop=new LinearLayout.LayoutParams(64,-1);uop.leftMargin=4;noteTools.addView(upOct,uop);upOct.setOnClickListener(v->{octaveShift=Math.min(3,octaveShift+1);});
+        Button fx=new Button(this);fx.setText("FX");fx.setTextSize(11);fx.setAllCaps(false);fx.setTextColor(lime);fx.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams fxp=new LinearLayout.LayoutParams(52,-1);fxp.leftMargin=4;noteTools.addView(fx,fxp);fx.setOnClickListener(v->showEffectsDialog());
         pianoView=new PianoView(this);LinearLayout.LayoutParams kp=new LinearLayout.LayoutParams(-1,0,1);kp.topMargin=4;root.addView(pianoView,kp);
         TextView foot=text("ÁUDIO DO CELULAR  •  MIDI USB  •  SEM INTERNET",9,Color.GRAY,false);foot.setGravity(Gravity.CENTER);root.addView(foot,new LinearLayout.LayoutParams(-1,20));
+    }
+
+    private void showEffectsDialog(){
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(28,12,28,8);
+        TextView rv=text("REVERB  •  AMBIÊNCIA",12,Color.WHITE,true);box.addView(rv);
+        SeekBar reverb=new SeekBar(this);reverb.setMax(100);reverb.setProgress((int)(reverbAmount*100));box.addView(reverb);
+        TextView ch=text("CHORUS  •  LARGURA",12,Color.WHITE,true);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.topMargin=14;box.addView(ch,cp);
+        SeekBar chorus=new SeekBar(this);chorus.setMax(100);chorus.setProgress((int)(chorusAmount*100));box.addView(chorus);
+        android.widget.SeekBar.OnSeekBarChangeListener listener=new android.widget.SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean user){if(user){reverbAmount=reverb.getProgress()/100f;chorusAmount=chorus.getProgress()/100f;if(sampledReady)sampled.setEffects(reverbAmount,chorusAmount);}}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}};
+        reverb.setOnSeekBarChangeListener(listener);chorus.setOnSeekBarChangeListener(listener);
+        new android.app.AlertDialog.Builder(this).setTitle("EFEITOS DO INSTRUMENTO").setView(box).setPositiveButton("OK",(d,w)->{}).setNegativeButton("PADRÃO",(d,w)->{reverbAmount=.40f;chorusAmount=.20f;if(sampledReady)sampled.setEffects(reverbAmount,chorusAmount);}).show();
     }
 
     private void initSampledEngine(){
@@ -121,12 +138,14 @@ public class MainActivity extends Activity {
         },"KeysWorship-AudioInit").start();
     }
     private void playNoteOn(int note,int velocity,int channel){
-        if(sampledReady)sampled.noteOn(channel,note,velocity);
-        else if(engine!=null)engine.noteOn(note,velocity,channel);
+        int shifted=Math.max(0,Math.min(127,note+octaveShift*12));
+        if(sampledReady)sampled.noteOn(channel,shifted,velocity);
+        else if(engine!=null)engine.noteOn(shifted,velocity,channel);
     }
     private void playNoteOff(int note,int channel){
-        if(sampledReady)sampled.noteOff(channel,note);
-        else if(engine!=null)engine.noteOff(note,channel);
+        int shifted=Math.max(0,Math.min(127,note+octaveShift*12));
+        if(sampledReady)sampled.noteOff(channel,shifted);
+        else if(engine!=null)engine.noteOff(shifted,channel);
     }
     private void setSustainState(boolean enabled){
         if(sampledReady)sampled.setSustain(enabled);
