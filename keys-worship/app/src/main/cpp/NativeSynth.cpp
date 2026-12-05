@@ -64,6 +64,7 @@ JNIEXPORT jboolean JNICALL Java_com_keysworship_NativeSynth_nativeLoadGeneralSou
     env->ReleaseStringUTFChars(path, file);
     if (id == FLUID_FAILED) return JNI_FALSE;
     gGeneralSoundFont = id;
+    fluid_synth_program_select(gSynth, 9, gGeneralSoundFont, 128, 0);
     return JNI_TRUE;
 }
 JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeNoteOn(JNIEnv*, jclass, jint ch, jint note, jint velocity) {
@@ -84,11 +85,11 @@ JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeGain(JNIEnv*, jcla
 JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeProgram(JNIEnv*, jclass, jint program, jint channel) {
     std::lock_guard<std::mutex> lock(gMutex);
     if (!gSynth) return;
-    static const int programs[] = {0, 1, 4, 89, 48, 19, 52};
-    int index = program < 0 || program > 6 ? 0 : programs[program];
+    static const int programs[] = {0,1,4,5,5,7,11,12,16,17,19,18,24,25,27,48,50,50,52,53,89,96,61,73,65,8};
+    int index = program < 0 || program >= 26 ? 0 : programs[program];
     int sfid = (program == 0 || gGeneralSoundFont == FLUID_FAILED) ? gSoundFont : gGeneralSoundFont;
-    if (channel >= 0 && channel < 16) fluid_synth_program_select(gSynth, channel, sfid, 0, index);
-    else for (int ch = 0; ch < 16; ++ch) fluid_synth_program_select(gSynth, ch, sfid, 0, index);
+    if (channel >= 0 && channel < 16) { if(channel!=9) fluid_synth_program_select(gSynth, channel, sfid, 0, index); }
+    else for (int ch = 0; ch < 16; ++ch) if(ch!=9) fluid_synth_program_select(gSynth, ch, sfid, 0, index);
 }
 JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeTone(JNIEnv*, jclass, jint tone) {
     std::lock_guard<std::mutex> lock(gMutex);
