@@ -80,7 +80,7 @@ public class MainActivity extends Activity {
                 int s=data[i++]&255;
                 if(s>=0xF8) continue;
                 if(s==0xF0){while(i<offset+count&&(data[i++]&255)!=0xF7){} continue;}
-                int cmd=s&0xF0,ch=s&15;if(ch==9)ch=0; // canal 10 reservado aos pads internos
+                int cmd=s&0xF0,ch=s&15; // preserve channel 10 (MIDI channel 9): percussion/drum bank
                 if(cmd==0x90||cmd==0x80){
                     if(i+1>=offset+count) break;
                     int note=data[i++]&127, vel=data[i++]&127;
@@ -255,6 +255,9 @@ public class MainActivity extends Activity {
         int shifted=Math.max(0,Math.min(127,note+octaveShift*12));
         int vel=shapeVelocity(velocity);
         if(sampledReady){
+            // MIDI channel 10 (zero-based 9) is the General MIDI percussion channel.
+            // Never route drums through Layer/Split: doing so changes the drum bank.
+            if(channel==9){sampled.noteOn(9,shifted,vel);return;}
             if(performanceMode==1){sampled.noteOn(0,shifted,vel);sampled.noteOn(1,shifted,vel);}
             else if(performanceMode==2)sampled.noteOn(shifted>=splitPoint?0:1,shifted,vel);
             else sampled.noteOn(channel,shifted,vel);
@@ -263,6 +266,7 @@ public class MainActivity extends Activity {
     private void dispatchMidiNoteOffRealtime(int note,int channel){
         int shifted=Math.max(0,Math.min(127,note+octaveShift*12));
         if(sampledReady){
+            if(channel==9){sampled.noteOff(9,shifted);return;}
             if(performanceMode==1){sampled.noteOff(0,shifted);sampled.noteOff(1,shifted);}
             else if(performanceMode==2)sampled.noteOff(shifted>=splitPoint?0:1,shifted);
             else sampled.noteOff(channel,shifted);
