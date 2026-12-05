@@ -81,13 +81,14 @@ JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativePitchBend(JNIEnv*,
 JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeGain(JNIEnv*, jclass, jfloat value) {
     std::lock_guard<std::mutex> lock(gMutex); if (gSynth) fluid_synth_set_gain(gSynth, value);
 }
-JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeProgram(JNIEnv*, jclass, jint program) {
+JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeProgram(JNIEnv*, jclass, jint program, jint channel) {
     std::lock_guard<std::mutex> lock(gMutex);
     if (!gSynth) return;
     static const int programs[] = {0, 1, 4, 89, 48, 19, 52};
     int index = program < 0 || program > 6 ? 0 : programs[program];
     int sfid = (program == 0 || gGeneralSoundFont == FLUID_FAILED) ? gSoundFont : gGeneralSoundFont;
-    for (int ch = 0; ch < 16; ++ch) fluid_synth_program_select(gSynth, ch, sfid, 0, index);
+    if (channel >= 0 && channel < 16) fluid_synth_program_select(gSynth, channel, sfid, 0, index);
+    else for (int ch = 0; ch < 16; ++ch) fluid_synth_program_select(gSynth, ch, sfid, 0, index);
 }
 JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeTone(JNIEnv*, jclass, jint tone) {
     std::lock_guard<std::mutex> lock(gMutex);
