@@ -84,7 +84,15 @@ public class MainActivity extends Activity {
                 if(cmd==0x90||cmd==0x80){
                     if(i+1>=offset+count) break;
                     int note=data[i++]&127, vel=data[i++]&127;
-                    if(cmd==0x90&&vel>0){playNoteOn(note,vel,ch);showPlayedNote(note,true);} else {playNoteOff(note,ch);showPlayedNote(note,false);}
+                    if(cmd==0x90&&vel>0){
+    dispatchMidiNoteOnRealtime(note,vel,ch);
+    runOnUiThread(()->recordEvent(true,note,vel,ch));
+    showPlayedNote(note,true);
+} else {
+    dispatchMidiNoteOffRealtime(note,ch);
+    runOnUiThread(()->recordEvent(false,note,0,ch));
+    showPlayedNote(note,false);
+}
                 } else if(cmd==0xB0){
                     if(i+1>=offset+count) break;
                     int cc=data[i++]&127,val=data[i++]&127;
@@ -240,6 +248,25 @@ public class MainActivity extends Activity {
                 }else{status.setText("MODO DE RESERVA • SINTETIZADOR INTERNO");}
             });
         },"KeysWorship-AudioInit").start();
+    }
+    // Send hardware MIDI notes straight to the native audio queue.
+    // UI feedback and recording are kept outside the sound-dispatch path.
+    private void dispatchMidiNoteOnRealtime(int note,int velocity,int channel){
+        int shifted=Math.max(0,Math.min(127,note+octaveShift*12));
+        int vel=shapeVelocity(velocity);
+        if(sampledReady){
+            if(performanceMode==1){sampled.noteOn(0,shifted,vel);sampled.noteOn(1,shifted,vel);}
+            else if(performanceMode==2)sampled.noteOn(shifted>=splitPoint?0:1,shifted,vel);
+            else sampled.noteOn(channel,shifted,vel);
+        }else if(engine!=null)engine.noteOn(shifted,vel,channel);
+    }
+    private void dispatchMidiNoteOffRealtime(int note,int channel){
+        int shifted=Math.max(0,Math.min(127,note+octaveShift*12));
+        if(sampledReady){
+            if(performanceMode==1){sampled.noteOff(0,shifted);sampled.noteOff(1,shifted);}
+            else if(performanceMode==2)sampled.noteOff(shifted>=splitPoint?0:1,shifted);
+            else sampled.noteOff(channel,shifted);
+        }else if(engine!=null)engine.noteOff(shifted,channel);
     }
     private void playNoteOn(int note,int velocity,int channel){
         int shifted=Math.max(0,Math.min(127,note+octaveShift*12));int vel=shapeVelocity(velocity);recordEvent(true,note,velocity,channel);
