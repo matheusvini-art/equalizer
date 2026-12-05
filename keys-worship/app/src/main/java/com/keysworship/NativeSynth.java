@@ -21,6 +21,18 @@ final class NativeSynth {
                 }
             }
             ready = nativeLoadSoundFont(sf.getAbsolutePath());
+            if (ready) {
+                File gm = new File(context.getFilesDir(), "GeneralUser-GS.sf2");
+                if (!gm.exists() || gm.length() < 10000000) {
+                    try (InputStream in = context.getAssets().open("GeneralUser-GS.sf2");
+                         FileOutputStream out = new FileOutputStream(gm)) {
+                        byte[] buffer = new byte[32768];
+                        int n;
+                        while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                    }
+                }
+                ready = nativeLoadGeneralSoundFont(gm.getAbsolutePath());
+            }
             if (!ready) nativeShutdown();
             return ready;
         } catch (Throwable error) {
@@ -40,6 +52,7 @@ final class NativeSynth {
 
     private static native boolean nativeInit();
     private static native boolean nativeLoadSoundFont(String path);
+    private static native boolean nativeLoadGeneralSoundFont(String path);
     private static native void nativeNoteOn(int channel, int note, int velocity);
     private static native void nativeNoteOff(int channel, int note);
     private static native void nativeCC(int channel, int controller, int value);
