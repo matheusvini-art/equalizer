@@ -530,21 +530,64 @@ public class MainActivity extends Activity {
 
     private class PianoView extends View{
         private final PaintCompat paint=new PaintCompat();
-        private final int first=48, count=24;private final Set<Integer> down=new HashSet<>();
-        PianoView(Context c){super(c);setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
-        @Override protected void onDraw(android.graphics.Canvas c){
-            super.onDraw(c);float w=getWidth()/(float)count,h=getHeight();
-            for(int i=0;i<count;i++){int n=first+i;boolean black=isBlack(n);if(!black){paint.p.setColor(down.contains(n)?lime:Color.WHITE);c.drawRoundRect(i*w+1,1,(i+1)*w-1,h-2,7,7,paint.p);paint.p.setColor(Color.rgb(30,34,40));paint.p.setStrokeWidth(1);c.drawLine((i+1)*w,0,(i+1)*w,h,paint.p);}}
-            for(int i=0;i<count;i++){int n=first+i;if(isBlack(n)){float x=(i+0.68f)*w;paint.p.setColor(down.contains(n)?lime:Color.rgb(20,23,29));c.drawRoundRect(x,0,x+w*.62f,h*.62f,5,5,paint.p);}}
-        }
-        private boolean isBlack(int n){int k=n%12;return k==1||k==3||k==6||k==8||k==10;}
+        private final int first=48;
+        private final int[] whiteNotes=new int[24];
+        private final Set<Integer> down=new HashSet<>();
         private int activeTouchNote=-1;
+        PianoView(Context c){
+            super(c);
+            int count=0;
+            for(int n=first;n<first+36&&count<24;n++)if(!isBlack(n))whiteNotes[count++]=n;
+            setLayerType(View.LAYER_TYPE_SOFTWARE,null);
+        }
+        private boolean isBlack(int n){
+            int k=Math.floorMod(n,12);
+            return k==1||k==3||k==6||k==8||k==10;
+        }
+        private float whiteWidth(){return getWidth()/24f;}
+        private float blackWidth(){return whiteWidth()*.62f;}
+        private float blackLeft(int note){
+            int whiteIndex=0;
+            for(int n=first;n<note;n++)if(!isBlack(n))whiteIndex++;
+            return (whiteIndex-.31f)*whiteWidth();
+        }
+        @Override protected void onDraw(android.graphics.Canvas c){
+            super.onDraw(c);
+            float ww=whiteWidth(), h=getHeight();
+            // Primeiro desenha as 24 teclas brancas contínuas (duas oitavas).
+            for(int i=0;i<24;i++){
+                int n=whiteNotes[i];
+                paint.p.setColor(down.contains(n)?lime:Color.WHITE);
+                c.drawRoundRect(i*ww+1,1,(i+1)*ww-1,h-2,6,6,paint.p);
+                paint.p.setColor(Color.rgb(35,39,45));
+                paint.p.setStrokeWidth(1);
+                c.drawLine((i+1)*ww,0,(i+1)*ww,h,paint.p);
+            }
+            // Depois sobrepõe as 14 teclas pretas no padrão 2 + 3 de cada oitava.
+            for(int n=first;n<first+36;n++){
+                if(!isBlack(n))continue;
+                float x=blackLeft(n);
+                paint.p.setColor(down.contains(n)?lime:Color.rgb(17,20,26));
+                c.drawRoundRect(x,0,x+blackWidth(),h*.62f,5,5,paint.p);
+            }
+        }
+        private int noteAt(float x,float y){
+            float ww=whiteWidth(), h=getHeight();
+            // As teclas pretas têm prioridade na área superior.
+            if(y<=h*.62f){
+                for(int n=first;n<first+36;n++){
+                    if(!isBlack(n))continue;
+                    float left=blackLeft(n);
+                    if(x>=left&&x<=left+blackWidth())return n;
+                }
+            }
+            int index=Math.max(0,Math.min(23,(int)(x/Math.max(1f,ww))));
+            return whiteNotes[index];
+        }
         @Override public boolean onTouchEvent(MotionEvent e){
-            float w=Math.max(1f,getWidth()/(float)count);
-            int idx=Math.max(0,Math.min(count-1,(int)(e.getX()/w)));
-            int note=first+idx;
             int action=e.getActionMasked();
             if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_MOVE){
+                int note=noteAt(e.getX(),e.getY());
                 if(activeTouchNote!=note){
                     if(activeTouchNote>=0){
                         int previous=activeTouchNote;
