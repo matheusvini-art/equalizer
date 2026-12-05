@@ -88,7 +88,7 @@ public class MainActivity extends Activity {
         patchName=text("Grand Piano",25,Color.WHITE,true);LinearLayout.LayoutParams pn=new LinearLayout.LayoutParams(-1,-2);pn.topMargin=3;card.addView(patchName,pn);
         HorizontalScrollView patchScroll=new HorizontalScrollView(this);patchScroll.setHorizontalScrollBarEnabled(false);LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,50);pp.topMargin=9;card.addView(patchScroll,pp);
         LinearLayout patches=new LinearLayout(this);patches.setOrientation(LinearLayout.HORIZONTAL);patchScroll.addView(patches);
-        String[] names={"Grand Piano","Warm Piano","Stage EP","Worship Pad","Strings","Church Organ","Choir"};
+        String[] names={"Grand Piano","Bright Piano","Stage EP","Worship Pad","Strings","Church Organ","Choir"};
         for(int i=0;i<names.length;i++){final int ix=i;Button bt=new Button(this);bt.setText(names[i]);bt.setTextSize(11);bt.setAllCaps(false);bt.setTextColor(Color.WHITE);bt.setMinWidth(112);bt.setBackground(shape(i==patch?Color.rgb(67,87,25):Color.rgb(40,47,57),14));LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-2,-1);bp.setMargins(3,0,5,0);patches.addView(bt,bp);bt.setOnClickListener(v->{patch=ix;setTone(ix);patchName.setText(names[ix]);for(int j=0;j<patches.getChildCount();j++)patches.getChildAt(j).setBackground(shape(j==patch?Color.rgb(67,87,25):Color.rgb(40,47,57),14));});}
         LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams ctr=new LinearLayout.LayoutParams(-1,54);ctr.topMargin=6;card.addView(controls,ctr);
         Button patchToggle=new Button(this);patchToggle.setText("SOM INTERNO: OFF");patchToggle.setTextSize(11);patchToggle.setAllCaps(false);patchToggle.setTextColor(lime);patchToggle.setBackground(shape(Color.rgb(40,47,57),12));controls.addView(patchToggle);patchToggle.setOnClickListener(v->{keyboardLocalSound=!keyboardLocalSound;setKeyboardLocalControl(keyboardLocalSound);patchToggle.setText("SOM INTERNO: "+(keyboardLocalSound?"ON":"OFF"));});
@@ -125,7 +125,7 @@ public class MainActivity extends Activity {
             try{
                 sampled=new NativeSynth();
                 ok=sampled.initialize(getApplicationContext());
-                if(ok){sampled.setVolume(.80f);sampled.setTone(patch);}
+                if(ok){sampled.setVolume(.80f);sampled.setTone(patch);sampled.setEffects(reverbAmount,chorusAmount);}
             }catch(Throwable error){ok=false;}
             final boolean ready=ok;
             runOnUiThread(()->{
@@ -156,7 +156,7 @@ public class MainActivity extends Activity {
         else if(engine!=null)engine.setVolume(value);
     }
     private void setTone(int tone){
-        if(sampledReady)sampled.setTone(tone);
+        if(sampledReady){sampled.setTone(tone);sampled.setEffects(reverbAmount,chorusAmount);}
         else if(engine!=null)engine.setPatch(tone);
     }
 
