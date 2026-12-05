@@ -1,6 +1,7 @@
 package com.keysworship;
 
 import android.content.Context;
+import android.media.AudioManager;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -12,7 +13,15 @@ final class NativeSynth {
 
     boolean initialize(Context context) {
         try {
-            if (!nativeInit()) return false;
+            AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            int outputRate = 48000;
+            if (audioManager != null) {
+                try {
+                    String property = audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE);
+                    if (property != null) outputRate = Integer.parseInt(property);
+                } catch (Exception ignored) {}
+            }
+            if (!nativeInit(outputRate)) return false;
             File sf = new File(context.getFilesDir(), "KawaiStereoGrand.sf3");
             if (!sf.exists() || sf.length() < 100000) {
                 try (InputStream in = context.getAssets().open("KawaiStereoGrand.sf3");
@@ -78,7 +87,7 @@ final class NativeSynth {
         nativeShutdown();
     }
 
-    private static native boolean nativeInit();
+    private static native boolean nativeInit(int outputSampleRate);
     private static native boolean nativeLoadSoundFont(String path);
     private static native boolean nativeLoadGeneralSoundFont(String path);
     private static native boolean nativeStartAudio();
