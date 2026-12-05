@@ -20,7 +20,7 @@ jobs:
           packages: platform-tools
       - name: Install Android SDK, NDK and CMake
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
-      - name: Fetch licensed FluidSynth runtime and CC0 piano bank
+      - name: Fetch FluidSynth runtime, piano bank and GM instrument library
         run: |
           git clone --depth 1 --filter=blob:none --sparse https://github.com/robsonsmartins/android-midi-synth.git /tmp/android-midi-synth
           git -C /tmp/android-midi-synth sparse-checkout set app/src/main/cpp/fluidsynth/include app/src/main/cpp/fluidsynth/lib/arm64-v8a app/src/main/assets
@@ -28,7 +28,11 @@ jobs:
           cp -R /tmp/android-midi-synth/app/src/main/cpp/fluidsynth/include keys-worship/app/src/main/cpp/fluidsynth/
           cp -R /tmp/android-midi-synth/app/src/main/cpp/fluidsynth/lib/arm64-v8a keys-worship/app/src/main/cpp/fluidsynth/lib/
           cp /tmp/android-midi-synth/app/src/main/assets/KawaiStereoGrand.sf3 keys-worship/app/src/main/assets/
+          git clone --depth 1 https://github.com/mrbumpy409/GeneralUser-GS.git /tmp/GeneralUser-GS
+          cp /tmp/GeneralUser-GS/GeneralUser-GS.sf2 keys-worship/app/src/main/assets/
+          cp /tmp/GeneralUser-GS/documentation/LICENSE.txt keys-worship/GeneralUser-GS-LICENSE.txt
           test -s keys-worship/app/src/main/assets/KawaiStereoGrand.sf3
+          test -s keys-worship/app/src/main/assets/GeneralUser-GS.sf2
           test -s keys-worship/app/src/main/cpp/fluidsynth/lib/arm64-v8a/libfluidsynth.so
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -40,7 +44,7 @@ jobs:
         run: |
           test -s keys-worship/app/build/outputs/apk/debug/app-debug.apk
           file keys-worship/app/build/outputs/apk/debug/app-debug.apk
-          unzip -l keys-worship/app/build/outputs/apk/debug/app-debug.apk | grep -E 'KawaiStereoGrand.sf3|libkeysynth.so|libfluidsynth.so'
+          unzip -l keys-worship/app/build/outputs/apk/debug/app-debug.apk | grep -E 'KawaiStereoGrand.sf3|GeneralUser-GS.sf2|libkeysynth.so|libfluidsynth.so'
       - uses: actions/upload-artifact@v4
         with:
           name: Keys-Worship-APK
