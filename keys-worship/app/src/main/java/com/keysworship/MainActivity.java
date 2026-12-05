@@ -537,7 +537,7 @@ public class MainActivity extends Activity {
         PianoView(Context c){
             super(c);
             int count=0;
-            for(int n=first;n<first+36&&count<24;n++)if(!isBlack(n))whiteNotes[count++]=n;
+            for(int n=first;n<first+24&&count<24;n++)if(!isBlack(n))whiteNotes[count++]=n;
             setLayerType(View.LAYER_TYPE_SOFTWARE,null);
         }
         private boolean isBlack(int n){
@@ -564,7 +564,7 @@ public class MainActivity extends Activity {
                 c.drawLine((i+1)*ww,0,(i+1)*ww,h,paint.p);
             }
             // Depois sobrepõe as 14 teclas pretas no padrão 2 + 3 de cada oitava.
-            for(int n=first;n<first+36;n++){
+            for(int n=first;n<first+24;n++){
                 if(!isBlack(n))continue;
                 float x=blackLeft(n);
                 paint.p.setColor(down.contains(n)?lime:Color.rgb(17,20,26));
