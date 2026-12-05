@@ -236,7 +236,7 @@ public class MainActivity extends Activity {
                 sampledReady=ready;
                 if(ready){
                     if(engine!=null){engine.close();engine=null;}
-                    status.setText("BANCO DE PIANO PRONTO • MIDI DISPONÍVEL");
+                    status.setText("ÁUDIO DO CELULAR PRONTO • MIDI DISPONÍVEL");
                 }else{status.setText("MODO DE RESERVA • SINTETIZADOR INTERNO");}
             });
         },"KeysWorship-AudioInit").start();
@@ -518,7 +518,6 @@ public class MainActivity extends Activity {
                 } else if(p.getType()==MidiDeviceInfo.PortInfo.TYPE_INPUT){
                     MidiInputPort in=device.openInputPort(p.getPortNumber());if(in!=null)inputPorts.put(info.getId(),in);
                 }
-                setKeyboardLocalControl(false);
                 runOnUiThread(()->status.setText("MIDI conectado: "+info.getProperties().getString(MidiDeviceInfo.PROPERTY_NAME)));
             },null);
         }
