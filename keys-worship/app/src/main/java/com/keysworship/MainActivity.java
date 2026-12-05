@@ -172,8 +172,8 @@ public class MainActivity extends Activity {
     private void showMetronomeDialog(){
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(24,12,24,8);
         TextView value=text("TEMPO: "+tempoBpm+" BPM",18,Color.WHITE,true);box.addView(value);
-        SeekBar tempo=new SeekBar(this);tempo.setMax(180);tempo.setMin(40);tempo.setProgress(tempoBpm);box.addView(tempo);
-        tempo.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean user){tempoBpm=Math.max(40,p);value.setText("TEMPO: "+tempoBpm+" BPM");if(user&&metronomeOn)startMetronome();}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+        SeekBar tempo=new SeekBar(this);tempo.setMax(140);tempo.setProgress(tempoBpm-40);box.addView(tempo);
+        tempo.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean user){tempoBpm=Math.max(40,Math.min(180,p+40));value.setText("TEMPO: "+tempoBpm+" BPM");if(user&&metronomeOn)startMetronome();}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
         new android.app.AlertDialog.Builder(this).setTitle("METRÔNOMO").setView(box)
             .setPositiveButton(metronomeOn?"PARAR":"INICIAR",(d,w)->{if(metronomeOn)stopMetronome();else startMetronome();})
             .setNeutralButton("TESTAR BATIDA",(d,w)->{if(metronomeTone==null)metronomeTone=new ToneGenerator(AudioManager.STREAM_MUSIC,70);metronomeTone.startTone(ToneGenerator.TONE_PROP_BEEP,100);})
