@@ -7,6 +7,8 @@ import android.graphics.Typeface;
 import android.media.midi.*;
 import android.media.AudioAttributes;
 import android.media.SoundPool;
+import android.media.ToneGenerator;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.content.Intent;
 import android.content.res.AssetFileDescriptor;
@@ -41,6 +43,12 @@ public class MainActivity extends Activity {
     private static final int REQUEST_PAD_WAV=731;
     private static final int REQUEST_MIDI_EXPORT=732;
     private float padMaster=.8f;
+    private int tempoBpm=100;
+    private boolean metronomeOn=false;
+    private ToneGenerator metronomeTone;
+    private final Handler metronomeHandler=new Handler(Looper.getMainLooper());
+    private Runnable metronomeRunnable;
+    private final int[] midiCcMap={-1,-1,-1,-1,-1,-1}; // volume, reverb, chorus, sustain, modulation, transpose
     
     private final int bg=Color.rgb(12,15,20), panel=Color.rgb(25,31,40), lime=Color.rgb(190,245,40);
     private PianoEngine engine;
@@ -78,6 +86,7 @@ public class MainActivity extends Activity {
                     if(i+1>=offset+count) break;
                     int cc=data[i++]&127,val=data[i++]&127;
                     if(cc==64)sustain=val>=64;
+                    applyMidiCcMapping(cc,val);
                     if(sampledReady) sampled.controlChange(ch,cc,val);
                     else {if(cc==64&&engine!=null)engine.setSustain(sustain);if(cc==1&&engine!=null)engine.setModulation(val/127f);if(cc==7&&engine!=null)engine.setVolume(val/127f);}
                 } else if(cmd==0xE0){
@@ -94,6 +103,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         getWindow().getDecorView().setSystemUiVisibility(5894|1024|512);
         engine=new PianoEngine();
+        loadMidiCcMapping();
         loadPadSettings();
         initPadSampler();
         buildUi();
@@ -146,6 +156,7 @@ public class MainActivity extends Activity {
         Button play=new Button(this);play.setText("▶");play.setTextSize(10);play.setAllCaps(false);play.setTextColor(Color.WHITE);play.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams pp2=new LinearLayout.LayoutParams(42,-1);pp2.leftMargin=4;noteTools.addView(play,pp2);play.setOnClickListener(v->playTake());
         Button export=new Button(this);export.setText("MIDI");export.setTextSize(9);export.setAllCaps(false);export.setTextColor(lime);export.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(54,-1);ep.leftMargin=4;noteTools.addView(export,ep);export.setOnClickListener(v->exportMidi());
         Button mix=new Button(this);mix.setText("MIX");mix.setTextSize(10);mix.setAllCaps(false);mix.setTextColor(lime);mix.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams mxp=new LinearLayout.LayoutParams(52,-1);mxp.leftMargin=4;noteTools.addView(mix,mxp);mix.setOnClickListener(v->showMixerDialog());
+        Button clock=new Button(this);clock.setText("BPM");clock.setTextSize(10);clock.setAllCaps(false);clock.setTextColor(lime);clock.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(54,-1);clp.leftMargin=4;noteTools.addView(clock,clp);clock.setOnClickListener(v->showMetronomeDialog());
         LinearLayout padHeader=new LinearLayout(this);padHeader.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams ph=new LinearLayout.LayoutParams(-1,26);ph.topMargin=5;root.addView(padHeader,ph);
         TextView padTitle=text("PADS • SONS INDEPENDENTES",10,Color.LTGRAY,true);padHeader.addView(padTitle,new LinearLayout.LayoutParams(0,-1,1));
         Button padMix=new Button(this);padMix.setText("PAD MIX");padMix.setTextSize(9);padMix.setAllCaps(false);padMix.setTextColor(lime);padMix.setBackground(shape(Color.rgb(40,47,57),10));padHeader.addView(padMix,new LinearLayout.LayoutParams(72,-1));padMix.setOnClickListener(v->showPadMixer());
@@ -153,6 +164,39 @@ public class MainActivity extends Activity {
         for(int i=0;i<8;i++){final int ix=i;Button pad=new Button(this);pad.setText(padLabels[i]);pad.setTextSize(10);pad.setAllCaps(false);pad.setTextColor(Color.WHITE);pad.setBackground(shape(Color.rgb(42,51,64),12));GridLayout.LayoutParams gp=new GridLayout.LayoutParams();gp.width=0;gp.height=82;gp.columnSpec=GridLayout.spec(i%4,1f);gp.rowSpec=GridLayout.spec(i/4);gp.setMargins(3,2,3,2);padGrid.addView(pad,gp);padButtons[i]=pad;pad.setOnClickListener(v->triggerPad(ix));pad.setOnLongClickListener(v->{editPad(ix,pad);return true;});}
         pianoView=new PianoView(this);LinearLayout.LayoutParams kp=new LinearLayout.LayoutParams(-1,0,1);kp.topMargin=4;root.addView(pianoView,kp);
         TextView foot=text("ÁUDIO DO CELULAR  •  MIDI USB  •  SEM INTERNET",9,Color.GRAY,false);foot.setGravity(Gravity.CENTER);root.addView(foot,new LinearLayout.LayoutParams(-1,20));
+    }
+
+    private void showMetronomeDialog(){
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(24,12,24,8);
+        TextView value=text("TEMPO: "+tempoBpm+" BPM",18,Color.WHITE,true);box.addView(value);
+        SeekBar tempo=new SeekBar(this);tempo.setMax(180);tempo.setMin(40);tempo.setProgress(tempoBpm);box.addView(tempo);
+        tempo.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean user){tempoBpm=Math.max(40,p);value.setText("TEMPO: "+tempoBpm+" BPM");if(user&&metronomeOn)startMetronome();}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+        new android.app.AlertDialog.Builder(this).setTitle("METRÔNOMO").setView(box)
+            .setPositiveButton(metronomeOn?"PARAR":"INICIAR",(d,w)->{if(metronomeOn)stopMetronome();else startMetronome();})
+            .setNeutralButton("TESTAR BATIDA",(d,w)->{if(metronomeTone==null)metronomeTone=new ToneGenerator(AudioManager.STREAM_MUSIC,70);metronomeTone.startTone(ToneGenerator.TONE_PROP_BEEP,100);})
+            .setNegativeButton("FECHAR",null).show();
+    }
+    private void startMetronome(){
+        stopMetronome();metronomeOn=true;if(metronomeTone==null)metronomeTone=new ToneGenerator(AudioManager.STREAM_MUSIC,65);
+        metronomeRunnable=new Runnable(){boolean accent=true;public void run(){if(!metronomeOn)return;metronomeTone.startTone(accent?ToneGenerator.TONE_PROP_ACK:ToneGenerator.TONE_PROP_BEEP,65);accent=!accent;metronomeHandler.postDelayed(this,60000L/tempoBpm);}};
+        metronomeHandler.post(metronomeRunnable);Toast.makeText(this,"Metrônomo ligado • "+tempoBpm+" BPM",Toast.LENGTH_SHORT).show();
+    }
+    private void stopMetronome(){metronomeOn=false;if(metronomeRunnable!=null)metronomeHandler.removeCallbacks(metronomeRunnable);metronomeRunnable=null;}
+    private void showMidiCcMappingDialog(){
+        String[] labels={"Volume geral","Reverb","Chorus","Sustain","Modulação","Transposição (oitavas)"};
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(24,8,24,8);
+        EditText[] fields=new EditText[labels.length];
+        SharedPreferences prefs=getSharedPreferences("keys_worship_midi",MODE_PRIVATE);
+        for(int i=0;i<labels.length;i++){TextView label=text(labels[i]+" • CC (0–127; -1 desativa)",11,Color.WHITE,true);box.addView(label);EditText input=new EditText(this);input.setSingleLine(true);input.setInputType(2|8192);input.setText(String.valueOf(prefs.getInt("map"+i,-1)));box.addView(input);fields[i]=input;}
+        new android.app.AlertDialog.Builder(this).setTitle("MAPEAMENTO MIDI PERSONALIZADO").setView(box)
+            .setPositiveButton("SALVAR",(d,w)->{SharedPreferences.Editor e=prefs.edit();for(int i=0;i<fields.length;i++){try{int cc=Integer.parseInt(fields[i].getText().toString());if(cc< -1||cc>127)throw new NumberFormatException();midiCcMap[i]=cc;e.putInt("map"+i,cc);}catch(Exception ex){Toast.makeText(this,"CC inválido em "+labels[i],Toast.LENGTH_LONG).show();return;}}e.apply();Toast.makeText(this,"Mapeamento MIDI salvo",Toast.LENGTH_SHORT).show();})
+            .setNegativeButton("CANCELAR",null).show();
+    }
+    private void loadMidiCcMapping(){SharedPreferences p=getSharedPreferences("keys_worship_midi",MODE_PRIVATE);for(int i=0;i<midiCcMap.length;i++)midiCcMap[i]=p.getInt("map"+i,-1);}
+    private void applyMidiCcMapping(int cc,int value){
+        for(int i=0;i<midiCcMap.length;i++)if(midiCcMap[i]>=0&&midiCcMap[i]==cc){
+            switch(i){case 0:setEngineVolume(value/127f);break;case 1:reverbAmount=value/127f;if(sampledReady)sampled.setEffects(reverbAmount,chorusAmount);break;case 2:chorusAmount=value/127f;if(sampledReady)sampled.setEffects(reverbAmount,chorusAmount);break;case 3:sustain=value>=64;setSustainState(sustain);break;case 4:if(sampledReady)sampled.controlChange(0,1,value);else if(engine!=null)engine.setModulation(value/127f);break;case 5:octaveShift=Math.max(-3,Math.min(3,Math.round((value-64)/21f)));break;}
+        }
     }
 
     private void showMixerDialog(){
@@ -349,7 +393,7 @@ public class MainActivity extends Activity {
     private void recordEvent(boolean on,int n,int v,int ch){if(recording&&!playingRecording)take.add(new RecordedEvent(on,n,v,ch,android.os.SystemClock.elapsedRealtime()-recordingStart));}
     private static class RecordedEvent{boolean on;int note,velocity,channel;long time;RecordedEvent(boolean o,int n,int v,int c,long t){on=o;note=n;velocity=v;channel=c;time=t;}}
     private void playTake(){if(playingRecording){playingRecording=false;if(playbackRunnable!=null)playbackHandler.removeCallbacks(playbackRunnable);return;}if(take.isEmpty()){Toast.makeText(this,"Grave uma execução primeiro",0).show();return;}playingRecording=true;long start=android.os.SystemClock.elapsedRealtime();ArrayList<RecordedEvent> copy=new ArrayList<>(take);int[] ix={0};playbackRunnable=new Runnable(){public void run(){if(!playingRecording)return;long elapsed=android.os.SystemClock.elapsedRealtime()-start;while(ix[0]<copy.size()&&copy.get(ix[0]).time<=elapsed){RecordedEvent e=copy.get(ix[0]++);if(e.on)playNoteOn(e.note,e.velocity,e.channel);else playNoteOff(e.note,e.channel);}if(ix[0]>=copy.size()){playingRecording=false;return;}playbackHandler.postDelayed(this,Math.max(1,Math.min(20,copy.get(ix[0]).time-elapsed)));}};playbackHandler.post(playbackRunnable);}
-    private void showPerformanceDialog(){String[] m={"Single","Layer (dois timbres juntos)","Split (grave/agudo)"};new android.app.AlertDialog.Builder(this).setTitle("MODO LIVE").setSingleChoiceItems(m,performanceMode,(d,w)->{performanceMode=w;d.dismiss();if(w==1||w==2)showSecondaryPatchDialog();else setTone(patch);}).setNegativeButton("Curva de velocity",(d,w)->showVelocityDialog()).setPositiveButton("Mixer",(d,w)->showMixerDialog()).show();}
+    private void showPerformanceDialog(){String[] m={"Single","Layer (dois timbres juntos)","Split (grave/agudo)","Mapear controles MIDI"};new android.app.AlertDialog.Builder(this).setTitle("MODO LIVE").setItems(m,(d,w)->{if(w==3){showMidiCcMappingDialog();return;}performanceMode=w; if(w==1||w==2)showSecondaryPatchDialog();else setTone(patch);}).setNegativeButton("Curva de velocity",(d,w)->showVelocityDialog()).setPositiveButton("Mixer",(d,w)->showMixerDialog()).show();}
     private void showSecondaryPatchDialog(){String[] n=INSTRUMENT_NAMES;new android.app.AlertDialog.Builder(this).setTitle(performanceMode==1?"SEGUNDO TIMBRE":"PONTO DE SPLIT").setItems(performanceMode==1?n:new String[]{"Dó 3","Dó 4","Dó 5"},(d,w)->{if(performanceMode==1){secondaryPatch=w;if(sampledReady){sampled.setChannelTone(0,patch);sampled.setChannelTone(1,secondaryPatch);}}else{splitPoint=48+w*12;showSplitPatchDialog();}}).show();}
     private void showSplitPatchDialog(){String[] n=INSTRUMENT_NAMES;new android.app.AlertDialog.Builder(this).setTitle("TIMBRE DA REGIÃO GRAVE").setItems(n,(d,w)->{secondaryPatch=w;if(sampledReady){sampled.setChannelTone(0,patch);sampled.setChannelTone(1,secondaryPatch);}}).show();}
     private void showVelocityDialog(){String[] n={"Natural","Leve","Pesada"};new android.app.AlertDialog.Builder(this).setTitle("VELOCITY").setSingleChoiceItems(n,velocityCurve,(d,w)->{velocityCurve=w;d.dismiss();}).show();}
@@ -482,6 +526,6 @@ public class MainActivity extends Activity {
         }
         class PaintCompat{android.graphics.Paint p=new android.graphics.Paint(3);}
     }
-    @Override protected void onDestroy(){super.onDestroy();for(MidiInputPort p:inputPorts.values())try{p.close();}catch(IOException ignored){}for(MidiDevice d:opened.values())try{d.close();}catch(IOException ignored){}if(engine!=null)engine.close();if(sampled!=null)sampled.close();if(padSoundPool!=null){for(int stream:padStreamIds)if(stream!=0)padSoundPool.stop(stream);padSoundPool.release();padSoundPool=null;}}
+    @Override protected void onDestroy(){stopMetronome();if(metronomeTone!=null){metronomeTone.release();metronomeTone=null;}super.onDestroy();for(MidiInputPort p:inputPorts.values())try{p.close();}catch(IOException ignored){}for(MidiDevice d:opened.values())try{d.close();}catch(IOException ignored){}if(engine!=null)engine.close();if(sampled!=null)sampled.close();if(padSoundPool!=null){for(int stream:padStreamIds)if(stream!=0)padSoundPool.stop(stream);padSoundPool.release();padSoundPool=null;}}
     static class GradientDrawableBg extends android.graphics.drawable.GradientDrawable{GradientDrawableBg(int c,int r){setColor(c);setCornerRadius(r);}}
 }
