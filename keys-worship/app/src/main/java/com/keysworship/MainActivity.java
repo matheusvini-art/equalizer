@@ -19,6 +19,8 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.widget.*;
 import java.io.IOException;
+import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
 import java.util.*;
 
 public class MainActivity extends Activity {
@@ -37,6 +39,7 @@ public class MainActivity extends Activity {
     private SoundPool padSoundPool;
     private int pendingPadImport=-1;
     private static final int REQUEST_PAD_WAV=731;
+    private static final int REQUEST_MIDI_EXPORT=732;
     private float padMaster=.8f;
     
     private final int bg=Color.rgb(12,15,20), panel=Color.rgb(25,31,40), lime=Color.rgb(190,245,40);
@@ -141,6 +144,7 @@ public class MainActivity extends Activity {
         Button set=new Button(this);set.setText("SET");set.setTextSize(10);set.setAllCaps(false);set.setTextColor(lime);set.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams setp=new LinearLayout.LayoutParams(48,-1);setp.leftMargin=4;noteTools.addView(set,setp);set.setOnClickListener(v->showSetlistDialog());
         Button rec=new Button(this);rec.setText("REC");rec.setTextSize(10);rec.setAllCaps(false);rec.setTextColor(Color.WHITE);rec.setBackground(shape(Color.rgb(110,35,35),12));LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(48,-1);rp.leftMargin=4;noteTools.addView(rec,rp);rec.setOnClickListener(v->{recording=!recording;if(recording){take.clear();recordingStart=android.os.SystemClock.elapsedRealtime();rec.setText("STOP");}else rec.setText("REC");});
         Button play=new Button(this);play.setText("▶");play.setTextSize(10);play.setAllCaps(false);play.setTextColor(Color.WHITE);play.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams pp2=new LinearLayout.LayoutParams(42,-1);pp2.leftMargin=4;noteTools.addView(play,pp2);play.setOnClickListener(v->playTake());
+        Button export=new Button(this);export.setText("MIDI");export.setTextSize(9);export.setAllCaps(false);export.setTextColor(lime);export.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(54,-1);ep.leftMargin=4;noteTools.addView(export,ep);export.setOnClickListener(v->exportMidi());
         Button mix=new Button(this);mix.setText("MIX");mix.setTextSize(10);mix.setAllCaps(false);mix.setTextColor(lime);mix.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams mxp=new LinearLayout.LayoutParams(52,-1);mxp.leftMargin=4;noteTools.addView(mix,mxp);mix.setOnClickListener(v->showMixerDialog());
         LinearLayout padHeader=new LinearLayout(this);padHeader.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams ph=new LinearLayout.LayoutParams(-1,26);ph.topMargin=5;root.addView(padHeader,ph);
         TextView padTitle=text("PADS • SONS INDEPENDENTES",10,Color.LTGRAY,true);padHeader.addView(padTitle,new LinearLayout.LayoutParams(0,-1,1));
@@ -251,6 +255,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==REQUEST_MIDI_EXPORT&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){writeMidiFile(data.getData());return;}
         if(requestCode==REQUEST_PAD_WAV&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null&&pendingPadImport>=0){
             int index=pendingPadImport;Uri uri=data.getData();
             try{getContentResolver().takePersistableUriPermission(uri,data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
@@ -259,6 +264,52 @@ public class MainActivity extends Activity {
             padLabels[index]="WAV PAD "+(index+1);if(padButtons[index]!=null)padButtons[index].setText(padLabels[index]);
         }
         pendingPadImport=-1;
+    }
+    private void exportMidi(){
+        if(take.isEmpty()){Toast.makeText(this,"Grave uma execução antes de exportar",Toast.LENGTH_SHORT).show();return;}
+        Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("audio/midi");
+        intent.putExtra(Intent.EXTRA_TITLE,"Keys-Worship-take.mid");
+        startActivityForResult(intent,REQUEST_MIDI_EXPORT);
+    }
+    private void writeMidiFile(Uri uri){
+        try{
+            ByteArrayOutputStream track=new ByteArrayOutputStream();
+            // Tempo padrão: 120 BPM; 480 ticks por semínima.
+            track.write(new byte[]{0x00,(byte)0xFF,0x51,0x03,0x07,(byte)0xA1,0x20});
+            long previousTick=0;
+            for(RecordedEvent event:take){
+                long tick=Math.max(previousTick,Math.round(event.time*0.96d));
+                writeMidiVariable(track,tick-previousTick);
+                previousTick=tick;
+                int channel=Math.max(0,Math.min(15,event.channel));
+                track.write((event.on?0x90:0x80)|channel);
+                track.write(Math.max(0,Math.min(127,event.note)));
+                track.write(event.on?Math.max(1,Math.min(127,event.velocity)):0);
+            }
+            track.write(new byte[]{0x00,(byte)0xFF,0x2F,0x00});
+            byte[] body=track.toByteArray();
+            ByteArrayOutputStream file=new ByteArrayOutputStream();
+            file.write(new byte[]{'M','T','h','d',0,0,0,6,0,0,0,1,1,(byte)0xE0});
+            file.write(new byte[]{'M','T','r','k'});
+            int len=body.length;
+            file.write(new byte[]{(byte)(len>>>24),(byte)(len>>>16),(byte)(len>>>8),(byte)len});
+            file.write(body);
+            try(OutputStream out=getContentResolver().openOutputStream(uri,"w")){
+                if(out==null)throw new IOException("Não foi possível abrir o destino");
+                out.write(file.toByteArray());out.flush();
+            }
+            Toast.makeText(this,"Arquivo MIDI exportado com sucesso",Toast.LENGTH_LONG).show();
+        }catch(Exception error){
+            Toast.makeText(this,"Falha ao exportar MIDI: "+error.getMessage(),Toast.LENGTH_LONG).show();
+        }
+    }
+    private static void writeMidiVariable(ByteArrayOutputStream out,long value){
+        long v=Math.max(0,Math.min(0x0FFFFFFF,value));
+        int buffer=(int)(v&0x7F);
+        while((v>>=7)>0)buffer=(buffer<<8)|((int)(v&0x7F)|0x80);
+        while(true){out.write(buffer&0xFF);if((buffer&0x80)!=0)buffer>>=8;else break;}
     }
     private void triggerPad(int index){
         if(padSampleIds[index]!=0&&padSoundPool!=null){
