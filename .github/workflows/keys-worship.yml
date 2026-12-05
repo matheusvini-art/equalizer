@@ -1,7 +1,7 @@
 name: Build Keys Worship APK
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "keys-worship-definitive" ]
     paths: [ "keys-worship/**", ".github/workflows/keys-worship.yml" ]
   workflow_dispatch:
 permissions:
