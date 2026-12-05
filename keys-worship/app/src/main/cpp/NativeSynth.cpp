@@ -12,6 +12,7 @@ static fluid_settings_t* gSettings = nullptr;
 static fluid_synth_t* gSynth = nullptr;
 static int gSoundFont = FLUID_FAILED;
 static int gGeneralSoundFont = FLUID_FAILED;
+static int gSampleRate = 48000;
 static AAudioStream* gAudioStream = nullptr;
 
 enum EventType : uint8_t { EV_NOTE_ON, EV_NOTE_OFF, EV_CC, EV_PITCH, EV_PROGRAM, EV_TONE, EV_EFFECTS, EV_GAIN };
@@ -113,13 +114,14 @@ static void shutdownLocked() {
 }
 
 extern "C" {
-JNIEXPORT jboolean JNICALL Java_com_keysworship_NativeSynth_nativeInit(JNIEnv*, jclass) {
+JNIEXPORT jboolean JNICALL Java_com_keysworship_NativeSynth_nativeInit(JNIEnv*, jclass, jint sampleRate) {
     std::lock_guard<std::mutex> lock(gLifecycleMutex);
     if (gSynth) return JNI_TRUE;
     shutdownLocked();
     gSettings = new_fluid_settings();
     if (!gSettings) return JNI_FALSE;
-    fluid_settings_setnum(gSettings, "synth.sample-rate", 44100.0);
+    gSampleRate = (sampleRate >= 44100 && sampleRate <= 96000) ? sampleRate : 48000;
+    fluid_settings_setnum(gSettings, "synth.sample-rate", (double)gSampleRate);
     fluid_settings_setnum(gSettings, "synth.gain", 0.75);
     fluid_settings_setint(gSettings, "synth.polyphony", 128);
     fluid_settings_setint(gSettings, "synth.cpu-cores", 2);
@@ -172,7 +174,7 @@ JNIEXPORT jboolean JNICALL Java_com_keysworship_NativeSynth_nativeStartAudio(JNI
         AAudioStreamBuilder_setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
         AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_I16);
         AAudioStreamBuilder_setChannelCount(builder, 2);
-        AAudioStreamBuilder_setSampleRate(builder, 44100);
+        AAudioStreamBuilder_setSampleRate(builder, gSampleRate);
         AAudioStreamBuilder_setDataCallback(builder, audioCallback, gSynth);
         result = AAudioStreamBuilder_openStream(builder, stream);
         AAudioStreamBuilder_delete(builder);
