@@ -45,11 +45,11 @@ final class NativeSynth {
     void noteOff(int channel, int note) { if (ready) nativeNoteOff(channel, note); }
     void controlChange(int channel, int cc, int value) { if (ready) nativeCC(channel, cc, value); }
     void pitchBend(int channel, int value) { if (ready) nativePitchBend(channel, value); }
-    void setVolume(float value) { if (ready) nativeGain(Math.max(0f, Math.min(1f, value)) * 0.8f); }
+    void setVolume(float value) { if (ready) { int level=Math.round(Math.max(0f,Math.min(1f,value))*127f); for(int ch=0;ch<16;ch++) if(ch!=9) nativeCC(ch,7,level); } }
     void setTone(int tone) { if (ready) { nativeProgram(tone, -1); nativeTone(tone); } }
     void setChannelTone(int channel, int tone) { if (ready) nativeProgram(tone, channel); }
     void setEffects(float room, float chorus) { if (ready) nativeEffects(room, chorus); }
-    void setSustain(boolean enabled) { for (int ch=0; ch<16; ch++) controlChange(ch, 64, enabled ? 127 : 0); }
+    void setSustain(boolean enabled) { for (int ch=0; ch<16; ch++) if(ch!=9) controlChange(ch, 64, enabled ? 127 : 0); }
     void close() { if (ready) nativeShutdown(); ready = false; }
 
     private static native boolean nativeInit();
