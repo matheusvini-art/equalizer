@@ -232,9 +232,10 @@ public class MainActivity extends Activity {
         for(int i=0;i<8;i++)if(padSampleUris[i]!=null)loadPadSample(i);
     }
     private void loadPadSample(int index){
-        if(padSoundPool==null||padSampleUris[index]==null)return;
+        if(padSoundPool==null)return;
         if(padStreamIds[index]!=0){padSoundPool.stop(padStreamIds[index]);padStreamIds[index]=0;}
         if(padSampleIds[index]!=0){sampleIdToPad.remove(padSampleIds[index]);padSoundPool.unload(padSampleIds[index]);padSampleIds[index]=0;}
+        if(padSampleUris[index]==null)return;
         try{int id=padSoundPool.load(this,Uri.parse(padSampleUris[index]),1);if(id!=0)sampleIdToPad.put(id,index);}
         catch(Exception error){padSampleIds[index]=0;}
     }
@@ -273,13 +274,17 @@ public class MainActivity extends Activity {
         int[] notes={36,38,39,42,46,49,51,70,54,56,64,63,45,50,75,76,39,81};
         new android.app.AlertDialog.Builder(this).setTitle("ATRIBUIR SOM AO PAD "+(index+1))
             .setItems(choices,(d,which)->{
-                if(which==18){padLoop[index]=!padLoop[index];savePadSettings();Toast.makeText(this,padLoop[index]?"Modo Loop ativado":"Modo One Shot ativado",Toast.LENGTH_SHORT).show();return;}
-                padNotes[index]=notes[which];padSampleUris[index]=null;padSampleIds[index]=0;
-                padLabels[index]=choices[which].toUpperCase(Locale.ROOT);button.setText(padLabels[index]);savePadSettings();
+                if(which==18){
+                    if(padSampleUris[index]==null){Toast.makeText(this,"Importe um WAV para usar Loop",Toast.LENGTH_SHORT).show();return;}
+                    padLoop[index]=!padLoop[index];savePadSettings();
+                    Toast.makeText(this,padLoop[index]?"Modo Loop ativado":"Modo One Shot ativado",Toast.LENGTH_SHORT).show();return;
+                }
+                padNotes[index]=notes[which];padSampleUris[index]=null;padLoop[index]=false;
+                padLabels[index]=choices[which].toUpperCase(Locale.ROOT);button.setText(padLabels[index]);loadPadSample(index);savePadSettings();
             }).setPositiveButton("Importar WAV",(d,w)->choosePadWav(index))
             .setNeutralButton("Restaurar GM",(d,w)->{
                 if(padStreamIds[index]!=0&&padSoundPool!=null)padSoundPool.stop(padStreamIds[index]);
-                padSampleUris[index]=null;padSampleIds[index]=0;padLoop[index]=false;
+                padSampleUris[index]=null;padLoop[index]=false;loadPadSample(index);
                 padNotes[index]=DEFAULT_PAD_NOTES[index];padLabels[index]=DEFAULT_PAD_NAMES[index];
                 button.setText(padLabels[index]);savePadSettings();
             }).setNegativeButton("Fechar",null).show();
