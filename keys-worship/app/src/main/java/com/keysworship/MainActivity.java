@@ -233,6 +233,8 @@ public class MainActivity extends Activity {
     }
     private void loadPadSample(int index){
         if(padSoundPool==null||padSampleUris[index]==null)return;
+        if(padStreamIds[index]!=0){padSoundPool.stop(padStreamIds[index]);padStreamIds[index]=0;}
+        if(padSampleIds[index]!=0){sampleIdToPad.remove(padSampleIds[index]);padSoundPool.unload(padSampleIds[index]);padSampleIds[index]=0;}
         try{int id=padSoundPool.load(this,Uri.parse(padSampleUris[index]),1);if(id!=0)sampleIdToPad.put(id,index);}
         catch(Exception error){padSampleIds[index]=0;}
     }
@@ -322,7 +324,8 @@ public class MainActivity extends Activity {
         value.append(patch).append('|').append(secondaryPatch).append('|').append(performanceMode).append('|')
             .append(splitPoint).append('|').append(velocityCurve).append('|').append(reverbAmount).append('|')
             .append(chorusAmount).append('|').append(octaveShift).append('|').append(padMaster);
-        for(int i=0;i<8;i++)value.append('|').append(padNotes[i]).append('|').append(padVolumes[i]).append('|').append(padLabels[i].replace("|",""));
+        for(int i=0;i<8;i++)value.append('|').append(padNotes[i]).append('|').append(padVolumes[i]).append('|')
+            .append(padLabels[i].replace("|","")).append('|').append(padSampleUris[i]==null?"":padSampleUris[i]).append('|').append(padLoop[i]);
         getSharedPreferences("keys_worship_setlist",MODE_PRIVATE).edit().putString("s"+slot,value.toString()).apply();
         Toast.makeText(this,"Preset salvo com timbres, efeitos e pads",Toast.LENGTH_SHORT).show();
     }
@@ -336,7 +339,15 @@ public class MainActivity extends Activity {
                 patch=Integer.parseInt(a[0]);secondaryPatch=Integer.parseInt(a[1]);performanceMode=Integer.parseInt(a[2]);
                 splitPoint=Integer.parseInt(a[3]);velocityCurve=Integer.parseInt(a[4]);reverbAmount=Float.parseFloat(a[5]);
                 chorusAmount=Float.parseFloat(a[6]);octaveShift=Integer.parseInt(a[7]);padMaster=Float.parseFloat(a[8]);
-                for(int i=0;i<8;i++){int k=9+i*3;padNotes[i]=Integer.parseInt(a[k]);padVolumes[i]=Float.parseFloat(a[k+1]);padLabels[i]=a[k+2];}
+                for(int i=0;i<8;i++){
+                    if(a.length>=49){
+                        int k=9+i*5;padNotes[i]=Integer.parseInt(a[k]);padVolumes[i]=Float.parseFloat(a[k+1]);padLabels[i]=a[k+2];
+                        padSampleUris[i]=a[k+3].isEmpty()?null:a[k+3];padLoop[i]=Boolean.parseBoolean(a[k+4]);
+                    }else{
+                        int k=9+i*3;padNotes[i]=Integer.parseInt(a[k]);padVolumes[i]=Float.parseFloat(a[k+1]);padLabels[i]=a[k+2];
+                        padSampleUris[i]=null;padLoop[i]=false;
+                    }
+                }
             }else{
                 String[] a=saved.split(",");
                 patch=Integer.parseInt(a[0]);secondaryPatch=Integer.parseInt(a[1]);performanceMode=Integer.parseInt(a[2]);
@@ -348,7 +359,10 @@ public class MainActivity extends Activity {
             performanceMode=Math.max(0,Math.min(2,performanceMode));
             setTone(patch);patchName.setText(INSTRUMENT_NAMES[patch]);
             if(sampledReady){if(performanceMode!=0){sampled.setChannelTone(0,patch);sampled.setChannelTone(1,secondaryPatch);}sampled.controlChange(9,7,Math.round(padMaster*127));sampled.setEffects(reverbAmount,chorusAmount);}
-            for(int i=0;i<8;i++)if(padButtons[i]!=null)padButtons[i].setText(padLabels[i]);
+            for(int i=0;i<8;i++){
+                if(padButtons[i]!=null)padButtons[i].setText(padLabels[i]);
+                loadPadSample(i);
+            }
             savePadSettings();
             Toast.makeText(this,"Preset carregado",Toast.LENGTH_SHORT).show();
         }catch(Exception error){Toast.makeText(this,"Não foi possível carregar este preset",Toast.LENGTH_SHORT).show();}
