@@ -173,8 +173,6 @@ JNIEXPORT jboolean JNICALL Java_com_keysworship_NativeSynth_nativeStartAudio(JNI
         AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_I16);
         AAudioStreamBuilder_setChannelCount(builder, 2);
         AAudioStreamBuilder_setSampleRate(builder, 44100);
-        AAudioStreamBuilder_setUsage(builder, AAUDIO_USAGE_MEDIA);
-        AAudioStreamBuilder_setContentType(builder, AAUDIO_CONTENT_TYPE_MUSIC);
         AAudioStreamBuilder_setDataCallback(builder, audioCallback, gSynth);
         result = AAudioStreamBuilder_openStream(builder, stream);
         AAudioStreamBuilder_delete(builder);
