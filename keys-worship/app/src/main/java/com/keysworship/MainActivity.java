@@ -9,6 +9,7 @@ import android.media.AudioAttributes;
 import android.media.SoundPool;
 import android.net.Uri;
 import android.content.Intent;
+import android.content.res.AssetFileDescriptor;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -236,8 +237,11 @@ public class MainActivity extends Activity {
         if(padStreamIds[index]!=0){padSoundPool.stop(padStreamIds[index]);padStreamIds[index]=0;}
         if(padSampleIds[index]!=0){sampleIdToPad.remove(padSampleIds[index]);padSoundPool.unload(padSampleIds[index]);padSampleIds[index]=0;}
         if(padSampleUris[index]==null)return;
-        try{int id=padSoundPool.load(this,Uri.parse(padSampleUris[index]),1);if(id!=0)sampleIdToPad.put(id,index);}
-        catch(Exception error){padSampleIds[index]=0;}
+        try(AssetFileDescriptor afd=getContentResolver().openAssetFileDescriptor(Uri.parse(padSampleUris[index]),"r")){
+            if(afd==null)throw new IOException("Arquivo indisponível");
+            int id=padSoundPool.load(afd.getFileDescriptor(),afd.getStartOffset(),afd.getLength(),1);
+            if(id!=0)sampleIdToPad.put(id,index);
+        }catch(Exception error){padSampleIds[index]=0;}
     }
     private void choosePadWav(int index){
         pendingPadImport=index;
