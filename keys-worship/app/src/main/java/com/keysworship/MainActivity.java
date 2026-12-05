@@ -187,7 +187,7 @@ public class MainActivity extends Activity {
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(24,8,24,8);
         EditText[] fields=new EditText[labels.length];
         SharedPreferences prefs=getSharedPreferences("keys_worship_midi",MODE_PRIVATE);
-        for(int i=0;i<labels.length;i++){TextView label=text(labels[i]+" • CC (0–127; -1 desativa)",11,Color.WHITE,true);box.addView(label);EditText input=new EditText(this);input.setSingleLine(true);input.setInputType(2|8192);input.setText(String.valueOf(prefs.getInt("map"+i,-1)));box.addView(input);fields[i]=input;}
+        for(int i=0;i<labels.length;i++){TextView label=text(labels[i]+" • CC (0–127; -1 desativa)",11,Color.WHITE,true);box.addView(label);EditText input=new EditText(this);input.setSingleLine(true);input.setInputType(2|4096);input.setText(String.valueOf(prefs.getInt("map"+i,-1)));box.addView(input);fields[i]=input;}
         new android.app.AlertDialog.Builder(this).setTitle("MAPEAMENTO MIDI PERSONALIZADO").setView(box)
             .setPositiveButton("SALVAR",(d,w)->{SharedPreferences.Editor e=prefs.edit();for(int i=0;i<fields.length;i++){try{int cc=Integer.parseInt(fields[i].getText().toString());if(cc< -1||cc>127)throw new NumberFormatException();midiCcMap[i]=cc;e.putInt("map"+i,cc);}catch(Exception ex){Toast.makeText(this,"CC inválido em "+labels[i],Toast.LENGTH_LONG).show();return;}}e.apply();Toast.makeText(this,"Mapeamento MIDI salvo",Toast.LENGTH_SHORT).show();})
             .setNegativeButton("CANCELAR",null).show();
