@@ -530,21 +530,22 @@ public class MainActivity extends Activity {
 
     private class PianoView extends View{
         private final PaintCompat paint=new PaintCompat();
-        private final int first=48;
-        private final int[] whiteNotes=new int[24];
+        private final int first=48; // Dó 3
+        // Duas oitavas completas: 14 teclas brancas e 10 sustenidos.
+        private final int[] whiteNotes=new int[14];
         private final Set<Integer> down=new HashSet<>();
         private int activeTouchNote=-1;
         PianoView(Context c){
             super(c);
             int count=0;
-            for(int n=first;n<first+24&&count<24;n++)if(!isBlack(n))whiteNotes[count++]=n;
+            for(int n=first;n<first+24;n++)if(!isBlack(n)&&count<whiteNotes.length)whiteNotes[count++]=n;
             setLayerType(View.LAYER_TYPE_SOFTWARE,null);
         }
         private boolean isBlack(int n){
             int k=Math.floorMod(n,12);
             return k==1||k==3||k==6||k==8||k==10;
         }
-        private float whiteWidth(){return getWidth()/24f;}
+        private float whiteWidth(){return getWidth()/14f;}
         private float blackWidth(){return whiteWidth()*.62f;}
         private float blackLeft(int note){
             int whiteIndex=0;
@@ -554,8 +555,8 @@ public class MainActivity extends Activity {
         @Override protected void onDraw(android.graphics.Canvas c){
             super.onDraw(c);
             float ww=whiteWidth(), h=getHeight();
-            // Primeiro desenha as 24 teclas brancas contínuas (duas oitavas).
-            for(int i=0;i<24;i++){
+            // Desenha primeiro as 14 teclas brancas, sem notas repetidas.
+            for(int i=0;i<whiteNotes.length;i++){
                 int n=whiteNotes[i];
                 paint.p.setColor(down.contains(n)?lime:Color.WHITE);
                 c.drawRoundRect(i*ww+1,1,(i+1)*ww-1,h-2,6,6,paint.p);
@@ -563,7 +564,7 @@ public class MainActivity extends Activity {
                 paint.p.setStrokeWidth(1);
                 c.drawLine((i+1)*ww,0,(i+1)*ww,h,paint.p);
             }
-            // Depois sobrepõe as 14 teclas pretas no padrão 2 + 3 de cada oitava.
+            // Desenha os 10 sustenidos uma única vez, no padrão 2 + 3 por oitava.
             for(int n=first;n<first+24;n++){
                 if(!isBlack(n))continue;
                 float x=blackLeft(n);
@@ -573,15 +574,15 @@ public class MainActivity extends Activity {
         }
         private int noteAt(float x,float y){
             float ww=whiteWidth(), h=getHeight();
-            // As teclas pretas têm prioridade na área superior.
+            // As teclas pretas têm prioridade na metade superior.
             if(y<=h*.62f){
-                for(int n=first;n<first+36;n++){
+                for(int n=first;n<first+24;n++){
                     if(!isBlack(n))continue;
                     float left=blackLeft(n);
                     if(x>=left&&x<=left+blackWidth())return n;
                 }
             }
-            int index=Math.max(0,Math.min(23,(int)(x/Math.max(1f,ww))));
+            int index=Math.max(0,Math.min(whiteNotes.length-1,(int)(x/Math.max(1f,ww))));
             return whiteNotes[index];
         }
         @Override public boolean onTouchEvent(MotionEvent e){
