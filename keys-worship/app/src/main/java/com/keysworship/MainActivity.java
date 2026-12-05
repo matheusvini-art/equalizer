@@ -156,7 +156,7 @@ public class MainActivity extends Activity {
         else if(engine!=null)engine.setVolume(value);
     }
     private void setTone(int tone){
-        if(sampledReady){sampled.setTone(tone);sampled.setEffects(reverbAmount,chorusAmount);}
+        if(sampledReady){sampled.setTone(tone);sampled.setEffects(reverbAmount,chorusAmount);if(performanceMode==1||performanceMode==2){sampled.setChannelTone(0,patch);sampled.setChannelTone(1,secondaryPatch);}}
         else if(engine!=null)engine.setPatch(tone);
     }
 
