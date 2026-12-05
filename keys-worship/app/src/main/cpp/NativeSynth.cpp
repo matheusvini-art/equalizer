@@ -97,6 +97,14 @@ JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeTone(JNIEnv*, jcla
     fluid_synth_set_reverb(gSynth, room, 0.28, 85.0, level);
     fluid_synth_set_chorus(gSynth, 3, tone == 1 ? 0.05 : (tone == 2 ? 0.18 : 0.12), 0.25, 8.0, FLUID_CHORUS_MOD_SINE);
 }
+JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeEffects(JNIEnv*, jclass, jfloat room, jfloat chorus) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    if (!gSynth) return;
+    double r = room < 0 ? 0 : (room > 1 ? 1 : room);
+    double ch = chorus < 0 ? 0 : (chorus > 1 ? 1 : chorus);
+    fluid_synth_set_reverb(gSynth, 0.15 + r * 0.75, 0.35, 95.0, r * 0.45);
+    fluid_synth_set_chorus(gSynth, 3, ch * 0.28, 0.25, 8.0, FLUID_CHORUS_MOD_SINE);
+}
 JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeShutdown(JNIEnv*, jclass) {
     std::lock_guard<std::mutex> lock(gMutex); shutdownLocked();
 }
