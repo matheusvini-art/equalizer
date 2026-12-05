@@ -12,3 +12,6 @@ The FluidSynth libraries are dynamically linked. The app does not modify FluidSy
 
 ## Independent project
 Keys Worship is an independent project and is not affiliated with, endorsed by, or sponsored by Roland, Kawai, Meta, or Robson Martins.
+
+## GeneralUser GS v2.0.3
+The GeneralUser GS SoundFont is included in the APK build from the upstream project by S. Christian Collins. Its license permits use in software projects and redistribution without restriction; see the included `GeneralUser-GS-LICENSE.txt`. The author notes that the provenance of some inherited samples is not fully certain. Source: https://github.com/mrbumpy409/GeneralUser-GS
