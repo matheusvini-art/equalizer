@@ -17,12 +17,13 @@ import java.io.IOException;
 import java.util.*;
 
 public class MainActivity extends Activity {
-    private static final String[] INSTRUMENT_NAMES={"Concert Grand","Bright Grand","Stage EP 1","Stage EP 2","FM Electric Piano","Clavinet","Vibraphone","Marimba","Drawbar Organ","Percussive Organ","Church Organ","Rock Organ","Nylon Guitar","Steel Guitar","Clean Guitar","Warm Strings","Slow Strings","Synth Strings","Choir Aahs","Voice Oohs","Warm Pad","Sweep Pad","Brass Section","Flute","Saxophone","Celesta"};
+    private static final String[] INSTRUMENT_NAMES={"Concert Grand","Bright Grand","Stage EP 1","Stage EP 2","Harpsichord","Clavinet","Vibraphone","Marimba","Drawbar Organ","Percussive Organ","Church Organ","Rock Organ","Nylon Guitar","Steel Guitar","Clean Guitar","Warm Strings","Slow Strings","Synth Strings","Choir Aahs","Voice Oohs","Warm Pad","Sweep Pad","Brass Section","Flute","Saxophone","Celesta"};
     private static final String[] DEFAULT_PAD_NAMES={"KICK","SNARE","CLAP","CLOSED HH","OPEN HH","CRASH","RIDE","SHAKER"};
     private static final int[] DEFAULT_PAD_NOTES={36,38,39,42,46,49,51,70};
     private final int[] padNotes=DEFAULT_PAD_NOTES.clone();
     private final String[] padLabels=DEFAULT_PAD_NAMES.clone();
     private final float[] padVolumes={.85f,.8f,.8f,.65f,.7f,.8f,.7f,.75f};
+    private final Button[] padButtons=new Button[8];
     private float padMaster=.8f;
     
     private final int bg=Color.rgb(12,15,20), panel=Color.rgb(25,31,40), lime=Color.rgb(190,245,40);
@@ -131,7 +132,7 @@ public class MainActivity extends Activity {
         TextView padTitle=text("PADS • SONS INDEPENDENTES",10,Color.LTGRAY,true);padHeader.addView(padTitle,new LinearLayout.LayoutParams(0,-1,1));
         Button padMix=new Button(this);padMix.setText("PAD MIX");padMix.setTextSize(9);padMix.setAllCaps(false);padMix.setTextColor(lime);padMix.setBackground(shape(Color.rgb(40,47,57),10));padHeader.addView(padMix,new LinearLayout.LayoutParams(72,-1));padMix.setOnClickListener(v->showPadMixer());
         GridLayout padGrid=new GridLayout(this);padGrid.setColumnCount(4);padGrid.setRowCount(2);LinearLayout.LayoutParams pgp=new LinearLayout.LayoutParams(-1,176);pgp.topMargin=3;root.addView(padGrid,pgp);
-        for(int i=0;i<8;i++){final int ix=i;Button pad=new Button(this);pad.setText(padLabels[i]);pad.setTextSize(10);pad.setAllCaps(false);pad.setTextColor(Color.WHITE);pad.setBackground(shape(Color.rgb(42,51,64),12));GridLayout.LayoutParams gp=new GridLayout.LayoutParams();gp.width=0;gp.height=82;gp.columnSpec=GridLayout.spec(i%4,1f);gp.rowSpec=GridLayout.spec(i/4);gp.setMargins(3,2,3,2);padGrid.addView(pad,gp);pad.setOnClickListener(v->triggerPad(ix));pad.setOnLongClickListener(v->{editPad(ix,pad);return true;});}
+        for(int i=0;i<8;i++){final int ix=i;Button pad=new Button(this);pad.setText(padLabels[i]);pad.setTextSize(10);pad.setAllCaps(false);pad.setTextColor(Color.WHITE);pad.setBackground(shape(Color.rgb(42,51,64),12));GridLayout.LayoutParams gp=new GridLayout.LayoutParams();gp.width=0;gp.height=82;gp.columnSpec=GridLayout.spec(i%4,1f);gp.rowSpec=GridLayout.spec(i/4);gp.setMargins(3,2,3,2);padGrid.addView(pad,gp);padButtons[i]=pad;pad.setOnClickListener(v->triggerPad(ix));pad.setOnLongClickListener(v->{editPad(ix,pad);return true;});}
         pianoView=new PianoView(this);LinearLayout.LayoutParams kp=new LinearLayout.LayoutParams(-1,0,1);kp.topMargin=4;root.addView(pianoView,kp);
         TextView foot=text("ÁUDIO DO CELULAR  •  MIDI USB  •  SEM INTERNET",9,Color.GRAY,false);foot.setGravity(Gravity.CENTER);root.addView(foot,new LinearLayout.LayoutParams(-1,20));
     }
@@ -190,8 +191,14 @@ public class MainActivity extends Activity {
         else if(engine!=null)engine.setSustain(enabled);
     }
     private void setEngineVolume(float value){
-        if(sampledReady)sampled.setVolume(value);
-        else if(engine!=null)engine.setVolume(value);
+        if(sampledReady){
+            if(performanceMode==1){
+                int main=Math.round(Math.max(0f,Math.min(1f,value))*(1f-layerBalance)*127f);
+                int second=Math.round(Math.max(0f,Math.min(1f,value))*layerBalance*127f);
+                sampled.controlChange(0,7,main);sampled.controlChange(1,7,second);
+                for(int ch=2;ch<16;ch++)if(ch!=9)sampled.controlChange(ch,7,Math.round(value*127f));
+            }else sampled.setVolume(value);
+        }else if(engine!=null)engine.setVolume(value);
     }
     private void setTone(int tone){
         if(sampledReady){sampled.setTone(tone);sampled.setEffects(reverbAmount,chorusAmount);if(performanceMode!=0){sampled.setChannelTone(0,patch);sampled.setChannelTone(1,secondaryPatch);}}
@@ -211,7 +218,68 @@ public class MainActivity extends Activity {
     private void showSecondaryPatchDialog(){String[] n=INSTRUMENT_NAMES;new android.app.AlertDialog.Builder(this).setTitle(performanceMode==1?"SEGUNDO TIMBRE":"PONTO DE SPLIT").setItems(performanceMode==1?n:new String[]{"Dó 3","Dó 4","Dó 5"},(d,w)->{if(performanceMode==1){secondaryPatch=w;if(sampledReady){sampled.setChannelTone(0,patch);sampled.setChannelTone(1,secondaryPatch);}}else{splitPoint=48+w*12;showSplitPatchDialog();}}).show();}
     private void showSplitPatchDialog(){String[] n=INSTRUMENT_NAMES;new android.app.AlertDialog.Builder(this).setTitle("TIMBRE DA REGIÃO GRAVE").setItems(n,(d,w)->{secondaryPatch=w;if(sampledReady){sampled.setChannelTone(0,patch);sampled.setChannelTone(1,secondaryPatch);}}).show();}
     private void showVelocityDialog(){String[] n={"Natural","Leve","Pesada"};new android.app.AlertDialog.Builder(this).setTitle("VELOCITY").setSingleChoiceItems(n,velocityCurve,(d,w)->{velocityCurve=w;d.dismiss();}).show();}
-    private void showSetlistDialog(){SharedPreferences p=getSharedPreferences("keys_worship_setlist",MODE_PRIVATE);String[] slots=new String[8];for(int i=0;i<8;i++){String v=p.getString("s"+i,null);slots[i]=v==null?"Banco "+(i+1)+" • vazio":"Banco "+(i+1)+" • "+v.split(",")[0];}new android.app.AlertDialog.Builder(this).setTitle("SETLIST • TOQUE PARA SALVAR/CARREGAR").setItems(slots,(d,i)->{String v=p.getString("s"+i,null);if(v==null){p.edit().putString("s"+i,patch+","+secondaryPatch+","+performanceMode+","+splitPoint+","+velocityCurve+","+reverbAmount+","+chorusAmount+","+octaveShift).apply();Toast.makeText(this,"Preset salvo",0).show();}else{try{String[] a=v.split(",");patch=Integer.parseInt(a[0]);secondaryPatch=Integer.parseInt(a[1]);performanceMode=Integer.parseInt(a[2]);splitPoint=Integer.parseInt(a[3]);velocityCurve=Integer.parseInt(a[4]);reverbAmount=Float.parseFloat(a[5]);chorusAmount=Float.parseFloat(a[6]);octaveShift=Integer.parseInt(a[7]);setTone(patch);patchName.setText(INSTRUMENT_NAMES[Math.max(0,Math.min(INSTRUMENT_NAMES.length-1,patch))]);if(sampledReady&&performanceMode!=0){sampled.setChannelTone(0,patch);sampled.setChannelTone(1,secondaryPatch);}Toast.makeText(this,"Preset carregado",0).show();}catch(Exception e){Toast.makeText(this,"Preset inválido",0).show();}}}).show();}
+    private void showSetlistDialog(){
+        SharedPreferences prefs=getSharedPreferences("keys_worship_setlist",MODE_PRIVATE);
+        String[] slots=new String[8];
+        for(int i=0;i<8;i++){
+            String saved=prefs.getString("s"+i,null);
+            slots[i]=saved==null?"Banco "+(i+1)+" • vazio":"Banco "+(i+1)+" • "+(saved.contains("|")?"salvo":"preset antigo");
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("SETLIST • BANCOS DE PERFORMANCE")
+            .setItems(slots,(dialog,index)->showSetlistSlotActions(index)).setNegativeButton("Fechar",null).show();
+    }
+    private void showSetlistSlotActions(int slot){
+        SharedPreferences prefs=getSharedPreferences("keys_worship_setlist",MODE_PRIVATE);
+        String saved=prefs.getString("s"+slot,null);
+        if(saved==null){new android.app.AlertDialog.Builder(this).setTitle("BANCO "+(slot+1))
+            .setMessage("Salvar a configuração atual neste banco?")
+            .setPositiveButton("Salvar",(d,w)->saveSetlistSlot(slot)).setNegativeButton("Cancelar",null).show();return;}
+        String[] actions={"Carregar configuração","Substituir pelo estado atual","Apagar banco"};
+        new android.app.AlertDialog.Builder(this).setTitle("BANCO "+(slot+1)).setItems(actions,(d,choice)->{
+            if(choice==0)loadSetlistSlot(slot);
+            else if(choice==1)new android.app.AlertDialog.Builder(this).setMessage("Substituir o preset salvo neste banco?")
+                .setPositiveButton("Substituir",(x,y)->saveSetlistSlot(slot)).setNegativeButton("Cancelar",null).show();
+            else new android.app.AlertDialog.Builder(this).setMessage("Apagar este preset permanentemente?")
+                .setPositiveButton("Apagar",(x,y)->{prefs.edit().remove("s"+slot).apply();Toast.makeText(this,"Banco apagado",Toast.LENGTH_SHORT).show();})
+                .setNegativeButton("Cancelar",null).show();
+        }).show();
+    }
+    private void saveSetlistSlot(int slot){
+        StringBuilder value=new StringBuilder();
+        value.append(patch).append('|').append(secondaryPatch).append('|').append(performanceMode).append('|')
+            .append(splitPoint).append('|').append(velocityCurve).append('|').append(reverbAmount).append('|')
+            .append(chorusAmount).append('|').append(octaveShift).append('|').append(padMaster);
+        for(int i=0;i<8;i++)value.append('|').append(padNotes[i]).append('|').append(padVolumes[i]).append('|').append(padLabels[i].replace("|",""));
+        getSharedPreferences("keys_worship_setlist",MODE_PRIVATE).edit().putString("s"+slot,value.toString()).apply();
+        Toast.makeText(this,"Preset salvo com timbres, efeitos e pads",Toast.LENGTH_SHORT).show();
+    }
+    private void loadSetlistSlot(int slot){
+        String saved=getSharedPreferences("keys_worship_setlist",MODE_PRIVATE).getString("s"+slot,null);
+        if(saved==null)return;
+        try{
+            if(saved.contains("|")){
+                String[] a=saved.split("\\|",-1);
+                if(a.length<33)throw new IllegalArgumentException("Preset incompleto");
+                patch=Integer.parseInt(a[0]);secondaryPatch=Integer.parseInt(a[1]);performanceMode=Integer.parseInt(a[2]);
+                splitPoint=Integer.parseInt(a[3]);velocityCurve=Integer.parseInt(a[4]);reverbAmount=Float.parseFloat(a[5]);
+                chorusAmount=Float.parseFloat(a[6]);octaveShift=Integer.parseInt(a[7]);padMaster=Float.parseFloat(a[8]);
+                for(int i=0;i<8;i++){int k=9+i*3;padNotes[i]=Integer.parseInt(a[k]);padVolumes[i]=Float.parseFloat(a[k+1]);padLabels[i]=a[k+2];}
+            }else{
+                String[] a=saved.split(",");
+                patch=Integer.parseInt(a[0]);secondaryPatch=Integer.parseInt(a[1]);performanceMode=Integer.parseInt(a[2]);
+                splitPoint=Integer.parseInt(a[3]);velocityCurve=Integer.parseInt(a[4]);reverbAmount=Float.parseFloat(a[5]);
+                chorusAmount=Float.parseFloat(a[6]);octaveShift=Integer.parseInt(a[7]);
+            }
+            patch=Math.max(0,Math.min(INSTRUMENT_NAMES.length-1,patch));
+            secondaryPatch=Math.max(0,Math.min(INSTRUMENT_NAMES.length-1,secondaryPatch));
+            performanceMode=Math.max(0,Math.min(2,performanceMode));
+            setTone(patch);patchName.setText(INSTRUMENT_NAMES[patch]);
+            if(sampledReady){if(performanceMode!=0){sampled.setChannelTone(0,patch);sampled.setChannelTone(1,secondaryPatch);}sampled.controlChange(9,7,Math.round(padMaster*127));sampled.setEffects(reverbAmount,chorusAmount);}
+            for(int i=0;i<8;i++)if(padButtons[i]!=null)padButtons[i].setText(padLabels[i]);
+            savePadSettings();
+            Toast.makeText(this,"Preset carregado",Toast.LENGTH_SHORT).show();
+        }catch(Exception error){Toast.makeText(this,"Não foi possível carregar este preset",Toast.LENGTH_SHORT).show();}
+    }
     // MIDI CC 122 (Local Control) alterna o gerador de som interno do teclado.
     private void setKeyboardLocalControl(boolean enabled){
         byte value=(byte)(enabled?127:0);
