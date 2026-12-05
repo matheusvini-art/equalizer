@@ -18,7 +18,7 @@ final class PianoEngine {
         int min=AudioTrack.getMinBufferSize(RATE,AudioFormat.CHANNEL_OUT_MONO,AudioFormat.ENCODING_PCM_16BIT);
         track=new AudioTrack(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(),
           new AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
-          Math.max(min,BLOCK*4),AudioTrack.MODE_STREAM,AudioTrack.AUDIO_SESSION_ID_GENERATE);
+          Math.max(min,BLOCK*4),AudioTrack.MODE_STREAM,AudioTrack.generateAudioSessionId());
         track.play();
         audioThread=new Thread(this::render,"KeysWorship-Audio");audioThread.setPriority(Thread.MAX_PRIORITY);audioThread.start();
     }
