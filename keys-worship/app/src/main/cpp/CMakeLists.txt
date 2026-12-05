@@ -28,7 +28,7 @@ import_fs(fs_vorbis libvorbis.so)
 import_fs(fs_vorbisenc libvorbisenc.so)
 import_fs(fs_vorbisfile libvorbisfile.so)
 find_package(OpenMP REQUIRED)
-find_library(aaudio-lib aaudio REQUIRED)
+find_library(AAUDIO_LIB aaudio REQUIRED)
 find_library(log-lib log)
 add_library(keysynth SHARED NativeSynth.cpp)
 target_include_directories(keysynth PRIVATE "${FS_DIR}/include")
@@ -36,4 +36,4 @@ target_link_libraries(keysynth
   fs_cxx fs_flac fs_assetloader fs_gio fs_glib fs_gmodule fs_gobject
   fs_gthread fs_instpatch fs_oboe fs_ogg fs_opus fs_pcre fs_pcreposix
   fs_sndfile fs_vorbis fs_vorbisenc fs_vorbisfile fs_fluidsynth
-  OpenMP::OpenMP_CXX ${aaudio-lib} ${log-lib})
+  OpenMP::OpenMP_CXX ${AAUDIO_LIB} ${log-lib})
