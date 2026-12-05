@@ -65,7 +65,9 @@ final class NativeSynth {
         int min = AudioTrack.getMinBufferSize(SAMPLE_RATE,
                 AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
         if (min <= 0) return false;
-        int bufferBytes = Math.max(min * 2, FRAMES_PER_BLOCK * 2 * 4);
+        // Keep the AudioTrack capacity at the Android-reported minimum instead of
+        // allocating twice that amount, which can unnecessarily increase queued audio.
+        int bufferBytes = Math.max(min, FRAMES_PER_BLOCK * 2 * 4);
         AudioAttributes attributes = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -82,6 +84,11 @@ final class NativeSynth {
             audioTrack = null;
             return false;
         }
+        // Start with the smallest safe target supported by this device. The track
+        // capacity itself is at least getMinBufferSize(), so this avoids a larger
+        // software queue without forcing an unsupported sub-minimum buffer.
+        int targetFrames = Math.max(FRAMES_PER_BLOCK * 2, min / 4);
+        audioTrack.setBufferSizeInFrames(targetFrames);
         audioTrack.play();
         audioRunning = true;
         audioThread = new Thread(() -> {
