@@ -5,7 +5,7 @@ android {
     ndkVersion = "27.0.12077973"
     defaultConfig {
         applicationId = "com.keysworship"
-        minSdk = 23
+        minSdk = 26
         targetSdk = 35
         versionCode = 5
         versionName = "1.4"
