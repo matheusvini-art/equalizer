@@ -6,6 +6,7 @@
 #include <mutex>
 #include <atomic>
 #include <cstdint>
+#include <android/log.h>
 
 static std::mutex gLifecycleMutex;
 static fluid_settings_t* gSettings = nullptr;
@@ -14,6 +15,8 @@ static int gSoundFont = FLUID_FAILED;
 static int gGeneralSoundFont = FLUID_FAILED;
 static int gSampleRate = 48000;
 static AAudioStream* gAudioStream = nullptr;
+#define AUDIO_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "KeysWorshipAudio", __VA_ARGS__)
+#define AUDIO_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "KeysWorshipAudio", __VA_ARGS__)
 
 enum EventType : uint8_t { EV_NOTE_ON, EV_NOTE_OFF, EV_CC, EV_PITCH, EV_PROGRAM, EV_TONE, EV_EFFECTS, EV_GAIN };
 struct MidiEvent { EventType type; int a, b, c; float x, y; };
@@ -231,8 +234,24 @@ JNIEXPORT jboolean JNICALL Java_com_keysworship_NativeSynth_nativeStartAudio(JNI
         return JNI_FALSE;
     }
 
-    int32_t burst = AAudioStream_getFramesPerBurst(gAudioStream);
-    if (burst > 0) AAudioStream_setBufferSizeInFrames(gAudioStream, burst * 2);
+    // Validate the stream Android actually opened; requested values are not guarantees.
+    const int32_t actualRate = AAudioStream_getSampleRate(gAudioStream);
+    const int32_t burst = AAudioStream_getFramesPerBurst(gAudioStream);
+    const aaudio_sharing_mode_t actualSharing = AAudioStream_getSharingMode(gAudioStream);
+    if (actualRate != gSampleRate || burst <= 0) {
+        AUDIO_LOGE("Rejected audio stream: requestedRate=%d actualRate=%d burst=%d",
+                   gSampleRate, actualRate, burst);
+        stopAudioLocked();
+        return JNI_FALSE;
+    }
+
+    const int32_t requestedBuffer = burst * 2;
+    const int32_t bufferResult = AAudioStream_setBufferSizeInFrames(gAudioStream, requestedBuffer);
+    const int32_t actualBuffer = AAudioStream_getBufferSizeInFrames(gAudioStream);
+    AUDIO_LOGI("Audio stream: rate=%d burst=%d buffer=%d requestedBuffer=%d sharing=%s bufferSet=%d",
+               actualRate, burst, actualBuffer, requestedBuffer,
+               actualSharing == AAUDIO_SHARING_MODE_EXCLUSIVE ? "exclusive" : "shared",
+               bufferResult);
     result = AAudioStream_requestStart(gAudioStream);
     if (result != AAUDIO_OK) {
         stopAudioLocked();
