@@ -17,7 +17,8 @@ public class MainActivity extends Activity {
     private final int bg=Color.rgb(12,15,20), panel=Color.rgb(25,31,40), lime=Color.rgb(190,245,40);
     private PianoEngine engine;
     private MidiManager midi;
-    private TextView status, patchName, lastNote;\n    private PianoView pianoView;
+    private TextView status, patchName, lastNote;
+    private PianoView pianoView;
     private int patch=0;
     private boolean sustain=false;
     private final Map<Integer,MidiDevice> opened=new HashMap<>();
@@ -90,7 +91,8 @@ public class MainActivity extends Activity {
         View sp=new View(this);controls.addView(sp,new LinearLayout.LayoutParams(0,1,1));
         TextView vol=text("VOLUME",10,Color.LTGRAY,true);controls.addView(vol);
         SeekBar volume=new SeekBar(this);volume.setMax(100);volume.setProgress(80);LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(150,-2);vp.leftMargin=8;controls.addView(volume,vp);volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean u){engine.setVolume(p/100f);}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
-        TextView hint=text("TOQUE NAS TECLAS OU CONECTE O SMK-37 VIA USB-C / OTG",10,Color.LTGRAY,true);LinearLayout.LayoutParams hnp=new LinearLayout.LayoutParams(-1,-2);hnp.topMargin=10;root.addView(hint,hnp);\n        lastNote=text("AGUARDANDO NOTA  •  TOQUE UMA TECLA",14,lime,true);LinearLayout.LayoutParams lnp=new LinearLayout.LayoutParams(-1,30);lnp.topMargin=5;root.addView(lastNote,lnp);
+        TextView hint=text("TOQUE NAS TECLAS OU CONECTE O SMK-37 VIA USB-C / OTG",10,Color.LTGRAY,true);LinearLayout.LayoutParams hnp=new LinearLayout.LayoutParams(-1,-2);hnp.topMargin=10;root.addView(hint,hnp);
+        lastNote=text("AGUARDANDO NOTA  •  TOQUE UMA TECLA",14,lime,true);LinearLayout.LayoutParams lnp=new LinearLayout.LayoutParams(-1,30);lnp.topMargin=5;root.addView(lastNote,lnp);
         pianoView=new PianoView(this);LinearLayout.LayoutParams kp=new LinearLayout.LayoutParams(-1,0,1);kp.topMargin=4;root.addView(pianoView,kp);
         TextView foot=text("ÁUDIO DO CELULAR  •  MIDI USB  •  SEM INTERNET",9,Color.GRAY,false);foot.setGravity(Gravity.CENTER);root.addView(foot,new LinearLayout.LayoutParams(-1,20));
     }
@@ -128,7 +130,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void showPlayedNote(int note,boolean pressed){\n        runOnUiThread(()->{if(lastNote!=null&&pressed){String[] names={"DÓ","DÓ♯","RÉ","RÉ♯","MI","FÁ","FÁ♯","SOL","SOL♯","LÁ","LÁ♯","SI"};lastNote.setText(names[note%12]+" "+(note/12-1)+"  •  MIDI "+note);}\n            if(pianoView!=null){if(pressed)pianoView.down.add(note);else pianoView.down.remove(note);pianoView.invalidate();}});\n    }\n\n    private class PianoView extends View{
+    private void showPlayedNote(int note,boolean pressed){
+        runOnUiThread(()->{if(lastNote!=null&&pressed){String[] names={"DÓ","DÓ♯","RÉ","RÉ♯","MI","FÁ","FÁ♯","SOL","SOL♯","LÁ","LÁ♯","SI"};lastNote.setText(names[note%12]+" "+(note/12-1)+"  •  MIDI "+note);}
+            if(pianoView!=null){if(pressed)pianoView.down.add(note);else pianoView.down.remove(note);pianoView.invalidate();}});
+    }
+
+    private class PianoView extends View{
         private final PaintCompat paint=new PaintCompat();
         private final int first=48, count=24;private final Set<Integer> down=new HashSet<>();
         PianoView(Context c){super(c);setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
