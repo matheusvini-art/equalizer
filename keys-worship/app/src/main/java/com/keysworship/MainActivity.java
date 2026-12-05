@@ -538,10 +538,40 @@ public class MainActivity extends Activity {
             for(int i=0;i<count;i++){int n=first+i;if(isBlack(n)){float x=(i+0.68f)*w;paint.p.setColor(down.contains(n)?lime:Color.rgb(20,23,29));c.drawRoundRect(x,0,x+w*.62f,h*.62f,5,5,paint.p);}}
         }
         private boolean isBlack(int n){int k=n%12;return k==1||k==3||k==6||k==8||k==10;}
+        private int activeTouchNote=-1;
         @Override public boolean onTouchEvent(MotionEvent e){
-            float w=getWidth()/(float)count;int idx=Math.max(0,Math.min(count-1,(int)(e.getX()/w)));int note=first+idx;
-            if(e.getAction()==MotionEvent.ACTION_DOWN||e.getAction()==MotionEvent.ACTION_MOVE){if(!down.contains(note)){down.add(note);playNoteOn(note,100,0);showPlayedNote(note,true);invalidate();}return true;}
-            if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_CANCEL){for(int n:down){playNoteOff(n,0);showPlayedNote(n,false);}down.clear();invalidate();return true;}return true;
+            float w=Math.max(1f,getWidth()/(float)count);
+            int idx=Math.max(0,Math.min(count-1,(int)(e.getX()/w)));
+            int note=first+idx;
+            int action=e.getActionMasked();
+            if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_MOVE){
+                if(activeTouchNote!=note){
+                    if(activeTouchNote>=0){
+                        int previous=activeTouchNote;
+                        playNoteOff(previous,0);
+                        down.remove(previous);
+                        showPlayedNote(previous,false);
+                    }
+                    activeTouchNote=note;
+                    down.add(note);
+                    playNoteOn(note,100,0);
+                    showPlayedNote(note,true);
+                    invalidate();
+                }
+                return true;
+            }
+            if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
+                if(activeTouchNote>=0){
+                    int released=activeTouchNote;
+                    activeTouchNote=-1;
+                    playNoteOff(released,0);
+                    down.remove(released);
+                    showPlayedNote(released,false);
+                    invalidate();
+                }
+                return true;
+            }
+            return true;
         }
         class PaintCompat{android.graphics.Paint p=new android.graphics.Paint(3);}
     }
