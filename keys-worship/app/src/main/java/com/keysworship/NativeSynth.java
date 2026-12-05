@@ -6,19 +6,18 @@ import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.os.Process;
-import android.os.Build;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 
 final class NativeSynth {
     private static final int SAMPLE_RATE = 44100;
-    private static final int FRAMES_PER_BLOCK = 128;
+    private static final int FRAMES_PER_BLOCK = 256;
     static { System.loadLibrary("keysynth"); }
 
     private volatile boolean ready;
     private volatile boolean audioRunning;
-    private volatile AudioTrack audioTrack;
+    private AudioTrack audioTrack;
     private Thread audioThread;
     private final short[] audioBuffer = new short[FRAMES_PER_BLOCK * 2];
 
@@ -66,9 +65,7 @@ final class NativeSynth {
         int min = AudioTrack.getMinBufferSize(SAMPLE_RATE,
                 AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
         if (min <= 0) return false;
-        // Keep the active queue short while allocating enough capacity for Android.
-        int targetFrames = FRAMES_PER_BLOCK * 3;
-        int capacityBytes = Math.max(min * 2, targetFrames * 4 * 4);
+        int bufferBytes = Math.max(min * 2, FRAMES_PER_BLOCK * 2 * 4);
         AudioAttributes attributes = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -78,54 +75,25 @@ final class NativeSynth {
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                 .build();
-        final AudioTrack track;
-        if (Build.VERSION.SDK_INT >= 26) {
-            track = new AudioTrack.Builder()
-                    .setAudioAttributes(attributes)
-                    .setAudioFormat(format)
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .setBufferSizeInBytes(capacityBytes)
-                    .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-                    .build();
-        } else {
-            track = new AudioTrack(attributes, format, capacityBytes,
-                    AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE);
-        }
-        if (track.getState() != AudioTrack.STATE_INITIALIZED) {
-            track.release();
+        audioTrack = new AudioTrack(attributes, format, bufferBytes,
+                AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE);
+        if (audioTrack.getState() != AudioTrack.STATE_INITIALIZED) {
+            audioTrack.release();
+            audioTrack = null;
             return false;
         }
-        try {
-            track.setVolume(1.0f);
-            if (Build.VERSION.SDK_INT >= 23) {
-                int requestedFrames = Math.min(track.getBufferCapacityInFrames(), targetFrames);
-                if (requestedFrames > 0) track.setBufferSizeInFrames(requestedFrames);
-            }
-            track.play();
-        } catch (Throwable error) {
-            track.release();
-            return false;
-        }
-        audioTrack = track;
+        audioTrack.play();
         audioRunning = true;
         audioThread = new Thread(() -> {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
-            try {
-                while (audioRunning && track.getPlayState() == AudioTrack.PLAYSTATE_PLAYING) {
-                    nativeRender(audioBuffer, FRAMES_PER_BLOCK);
-                    int offset = 0;
-                    while (audioRunning && offset < audioBuffer.length) {
-                        int written = track.write(audioBuffer, offset,
-                                audioBuffer.length - offset, AudioTrack.WRITE_BLOCKING);
-                        if (written <= 0) {
-                            audioRunning = false;
-                            break;
-                        }
-                        offset += written;
-                    }
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
+            while (audioRunning) {
+                nativeRender(audioBuffer, FRAMES_PER_BLOCK);
+                int written = audioTrack.write(audioBuffer, 0, audioBuffer.length,
+                        AudioTrack.WRITE_BLOCKING);
+                if (written < 0) {
+                    audioRunning = false;
+                    break;
                 }
-            } catch (Throwable error) {
-                audioRunning = false;
             }
         }, "KeysWorship-PCM");
         audioThread.start();
@@ -134,22 +102,17 @@ final class NativeSynth {
 
     private void closeAudioOutput() {
         audioRunning = false;
-        AudioTrack track = audioTrack;
-        if (track != null) {
-            try { track.pause(); } catch (Throwable ignored) {}
-            try { track.flush(); } catch (Throwable ignored) {}
-        }
         if (audioThread != null) {
-            try { audioThread.join(1500); } catch (InterruptedException ignored) {
+            try { audioThread.join(500); } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             }
             audioThread = null;
         }
-        if (track != null) {
-            try { track.stop(); } catch (Throwable ignored) {}
-            try { track.release(); } catch (Throwable ignored) {}
+        if (audioTrack != null) {
+            try { audioTrack.pause(); audioTrack.flush(); } catch (Throwable ignored) {}
+            audioTrack.release();
+            audioTrack = null;
         }
-        audioTrack = null;
     }
 
     void noteOn(int channel, int note, int velocity) { if (ready) nativeNoteOn(channel, note, velocity); }
