@@ -124,12 +124,22 @@ static aaudio_data_callback_result_t audioCallback(
     auto* synth = static_cast<fluid_synth_t*>(userData);
     if (!synth || !audioData || numFrames <= 0) return AAUDIO_CALLBACK_RESULT_CONTINUE;
 
-    // Drain ready MIDI events without mutexes or heap allocation on the audio thread.
-    MidiEvent event;
-    while (dequeue(event)) applyEvent(event);
-
+    // Render short slices and poll the lock-free MIDI queue between them.
+    // This avoids waiting for an entire hardware burst before applying a note.
+    // No locks, allocations, logging, or UI work occur on this realtime thread.
+    constexpr int32_t MIDI_SLICE_FRAMES = 32;
     auto* samples = static_cast<int16_t*>(audioData);
-    fluid_synth_write_s16(synth, numFrames, samples, 0, 2, samples, 1, 2);
+    int32_t rendered = 0;
+    while (rendered < numFrames) {
+        MidiEvent event;
+        while (dequeue(event)) applyEvent(event);
+
+        const int32_t slice = std::min(MIDI_SLICE_FRAMES, numFrames - rendered);
+        int16_t* sliceSamples = samples + (rendered * 2);
+        fluid_synth_write_s16(synth, slice, sliceSamples, 0, 2,
+                              sliceSamples, 1, 2);
+        rendered += slice;
+    }
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 
