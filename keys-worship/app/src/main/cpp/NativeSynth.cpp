@@ -4,10 +4,10 @@
 #include <algorithm>
 #include <array>
 #include <mutex>
+#include <atomic>
 #include <cstdint>
 
 static std::mutex gLifecycleMutex;
-static std::mutex gEventMutex;
 static fluid_settings_t* gSettings = nullptr;
 static fluid_synth_t* gSynth = nullptr;
 static int gSoundFont = FLUID_FAILED;
@@ -17,16 +17,62 @@ static AAudioStream* gAudioStream = nullptr;
 
 enum EventType : uint8_t { EV_NOTE_ON, EV_NOTE_OFF, EV_CC, EV_PITCH, EV_PROGRAM, EV_TONE, EV_EFFECTS, EV_GAIN };
 struct MidiEvent { EventType type; int a, b, c; float x, y; };
-static std::array<MidiEvent, 1024> gEvents{};
-static size_t gEventHead = 0;
-static size_t gEventTail = 0;
+// Bounded lock-free MPMC queue: MIDI/UI producers never make the audio callback wait.
+static constexpr size_t EVENT_QUEUE_SIZE = 1024;
+struct EventCell {
+    std::atomic<size_t> sequence{0};
+    MidiEvent event{};
+};
+static std::array<EventCell, EVENT_QUEUE_SIZE> gEventQueue{};
+static std::atomic<size_t> gEnqueuePos{0};
+static std::atomic<size_t> gDequeuePos{0};
 
-static bool enqueue(const MidiEvent& e) {
-    std::lock_guard<std::mutex> lock(gEventMutex);
-    const size_t next = (gEventHead + 1) % gEvents.size();
-    if (next == gEventTail) return false;
-    gEvents[gEventHead] = e;
-    gEventHead = next;
+static void resetEventQueue() {
+    gEnqueuePos.store(0, std::memory_order_relaxed);
+    gDequeuePos.store(0, std::memory_order_relaxed);
+    for (size_t i = 0; i < EVENT_QUEUE_SIZE; ++i)
+        gEventQueue[i].sequence.store(i, std::memory_order_relaxed);
+}
+
+static bool enqueue(const MidiEvent& event) {
+    EventCell* cell;
+    size_t pos = gEnqueuePos.load(std::memory_order_relaxed);
+    for (;;) {
+        cell = &gEventQueue[pos % EVENT_QUEUE_SIZE];
+        const size_t seq = cell->sequence.load(std::memory_order_acquire);
+        const intptr_t diff = static_cast<intptr_t>(seq) - static_cast<intptr_t>(pos);
+        if (diff == 0) {
+            if (gEnqueuePos.compare_exchange_weak(pos, pos + 1,
+                    std::memory_order_relaxed)) break;
+        } else if (diff < 0) {
+            return false; // queue full; never block the MIDI producer
+        } else {
+            pos = gEnqueuePos.load(std::memory_order_relaxed);
+        }
+    }
+    cell->event = event;
+    cell->sequence.store(pos + 1, std::memory_order_release);
+    return true;
+}
+
+static bool dequeue(MidiEvent& event) {
+    EventCell* cell;
+    size_t pos = gDequeuePos.load(std::memory_order_relaxed);
+    for (;;) {
+        cell = &gEventQueue[pos % EVENT_QUEUE_SIZE];
+        const size_t seq = cell->sequence.load(std::memory_order_acquire);
+        const intptr_t diff = static_cast<intptr_t>(seq) - static_cast<intptr_t>(pos + 1);
+        if (diff == 0) {
+            if (gDequeuePos.compare_exchange_weak(pos, pos + 1,
+                    std::memory_order_relaxed)) break;
+        } else if (diff < 0) {
+            return false; // queue empty
+        } else {
+            pos = gDequeuePos.load(std::memory_order_relaxed);
+        }
+    }
+    event = cell->event;
+    cell->sequence.store(pos + EVENT_QUEUE_SIZE, std::memory_order_release);
     return true;
 }
 
@@ -75,15 +121,9 @@ static aaudio_data_callback_result_t audioCallback(
     auto* synth = static_cast<fluid_synth_t*>(userData);
     if (!synth || !audioData || numFrames <= 0) return AAUDIO_CALLBACK_RESULT_CONTINUE;
 
-    // Never wait for UI/MIDI threads on the real-time audio callback.
-    if (gEventMutex.try_lock()) {
-        while (gEventTail != gEventHead) {
-            MidiEvent event = gEvents[gEventTail];
-            gEventTail = (gEventTail + 1) % gEvents.size();
-            applyEvent(event);
-        }
-        gEventMutex.unlock();
-    }
+    // Drain ready MIDI events without mutexes or heap allocation on the audio thread.
+    MidiEvent event;
+    while (dequeue(event)) applyEvent(event);
 
     auto* samples = static_cast<int16_t*>(audioData);
     fluid_synth_write_s16(synth, numFrames, samples, 0, 2, samples, 1, 2);
@@ -109,8 +149,7 @@ static void shutdownLocked() {
     if (gSettings) { delete_fluid_settings(gSettings); gSettings = nullptr; }
     gSoundFont = FLUID_FAILED;
     gGeneralSoundFont = FLUID_FAILED;
-    std::lock_guard<std::mutex> eventsLock(gEventMutex);
-    gEventHead = gEventTail = 0;
+    resetEventQueue();
 }
 
 extern "C" {
@@ -118,6 +157,7 @@ JNIEXPORT jboolean JNICALL Java_com_keysworship_NativeSynth_nativeInit(JNIEnv*, 
     std::lock_guard<std::mutex> lock(gLifecycleMutex);
     if (gSynth) return JNI_TRUE;
     shutdownLocked();
+    resetEventQueue();
     gSettings = new_fluid_settings();
     if (!gSettings) return JNI_FALSE;
     gSampleRate = (sampleRate >= 44100 && sampleRate <= 96000) ? sampleRate : 48000;
