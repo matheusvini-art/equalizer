@@ -103,8 +103,18 @@ public class MainActivity extends Activity {
         Button downOct=new Button(this);downOct.setText("− OIT");downOct.setTextSize(10);downOct.setAllCaps(false);downOct.setTextColor(Color.WHITE);downOct.setBackground(shape(Color.rgb(40,47,57),12));noteTools.addView(downOct,new LinearLayout.LayoutParams(64,-1));downOct.setOnClickListener(v->{octaveShift=Math.max(-3,octaveShift-1);});
         Button upOct=new Button(this);upOct.setText("+ OIT");upOct.setTextSize(10);upOct.setAllCaps(false);upOct.setTextColor(Color.WHITE);upOct.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams uop=new LinearLayout.LayoutParams(64,-1);uop.leftMargin=4;noteTools.addView(upOct,uop);upOct.setOnClickListener(v->{octaveShift=Math.min(3,octaveShift+1);});
         Button fx=new Button(this);fx.setText("FX");fx.setTextSize(11);fx.setAllCaps(false);fx.setTextColor(lime);fx.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams fxp=new LinearLayout.LayoutParams(52,-1);fxp.leftMargin=4;noteTools.addView(fx,fxp);fx.setOnClickListener(v->showEffectsDialog());
+        Button mix=new Button(this);mix.setText("MIX");mix.setTextSize(10);mix.setAllCaps(false);mix.setTextColor(lime);mix.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams mxp=new LinearLayout.LayoutParams(52,-1);mxp.leftMargin=4;noteTools.addView(mix,mxp);mix.setOnClickListener(v->showMixerDialog());
         pianoView=new PianoView(this);LinearLayout.LayoutParams kp=new LinearLayout.LayoutParams(-1,0,1);kp.topMargin=4;root.addView(pianoView,kp);
         TextView foot=text("ÁUDIO DO CELULAR  •  MIDI USB  •  SEM INTERNET",9,Color.GRAY,false);foot.setGravity(Gravity.CENTER);root.addView(foot,new LinearLayout.LayoutParams(-1,20));
+    }
+
+    private void showMixerDialog(){
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(24,8,24,8);
+        TextView label=text("BALANÇO ENTRE TIMBRES (LAYER / SPLIT)",12,Color.WHITE,true);box.addView(label);
+        SeekBar balance=new SeekBar(this);balance.setMax(100);balance.setProgress((int)(layerBalance*100));box.addView(balance);
+        TextView hint=text("Esquerda: timbre principal  •  Direita: segundo timbre",10,Color.LTGRAY,false);box.addView(hint);
+        balance.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean user){if(user){layerBalance=p/100f;if(sampledReady){sampled.controlChange(0,7,Math.round(127*(1-layerBalance)));sampled.controlChange(1,7,Math.round(127*layerBalance));}}}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+        new android.app.AlertDialog.Builder(this).setTitle("MIXER").setView(box).setPositiveButton("OK",null).show();
     }
 
     private void showEffectsDialog(){
