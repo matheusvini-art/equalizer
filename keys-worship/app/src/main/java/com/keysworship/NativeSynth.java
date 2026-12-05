@@ -47,6 +47,7 @@ final class NativeSynth {
     void pitchBend(int channel, int value) { if (ready) nativePitchBend(channel, value); }
     void setVolume(float value) { if (ready) nativeGain(Math.max(0f, Math.min(1f, value)) * 0.8f); }
     void setTone(int tone) { if (ready) { nativeProgram(tone); nativeTone(tone); } }
+    void setEffects(float room, float chorus) { if (ready) nativeEffects(room, chorus); }
     void setSustain(boolean enabled) { for (int ch=0; ch<16; ch++) controlChange(ch, 64, enabled ? 127 : 0); }
     void close() { if (ready) nativeShutdown(); ready = false; }
 
@@ -60,5 +61,6 @@ final class NativeSynth {
     private static native void nativeGain(float value);
     private static native void nativeTone(int tone);
     private static native void nativeProgram(int program);
+    private static native void nativeEffects(float room, float chorus);
     private static native void nativeShutdown();
 }
