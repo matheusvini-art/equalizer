@@ -23,7 +23,7 @@ jobs:
       - name: Fetch licensed FluidSynth runtime and CC0 piano bank
         run: |
           git clone --depth 1 --filter=blob:none --sparse https://github.com/robsonsmartins/android-midi-synth.git /tmp/android-midi-synth
-          git -C /tmp/android-midi-synth sparse-checkout set app/src/main/cpp/fluidsynth/include app/src/main/cpp/fluidsynth/lib/arm64-v8a app/src/main/assets/KawaiStereoGrand.sf3
+          git -C /tmp/android-midi-synth sparse-checkout set app/src/main/cpp/fluidsynth/include app/src/main/cpp/fluidsynth/lib/arm64-v8a app/src/main/assets
           mkdir -p keys-worship/app/src/main/cpp/fluidsynth/lib keys-worship/app/src/main/assets
           cp -R /tmp/android-midi-synth/app/src/main/cpp/fluidsynth/include keys-worship/app/src/main/cpp/fluidsynth/
           cp -R /tmp/android-midi-synth/app/src/main/cpp/fluidsynth/lib/arm64-v8a keys-worship/app/src/main/cpp/fluidsynth/lib/
