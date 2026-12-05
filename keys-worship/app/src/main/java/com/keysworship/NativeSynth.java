@@ -1,16 +1,29 @@
 package com.keysworship;
 
 import android.content.Context;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
+import android.os.Process;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 
 final class NativeSynth {
+    private static final int SAMPLE_RATE = 44100;
+    private static final int FRAMES_PER_BLOCK = 256;
     static { System.loadLibrary("keysynth"); }
-    private boolean ready;
+
+    private volatile boolean ready;
+    private volatile boolean audioRunning;
+    private AudioTrack audioTrack;
+    private Thread audioThread;
+    private final short[] audioBuffer = new short[FRAMES_PER_BLOCK * 2];
+
     boolean initialize(Context context) {
         try {
-            nativeInit();
+            if (!nativeInit()) return false;
             File sf = new File(context.getFilesDir(), "KawaiStereoGrand.sf3");
             if (!sf.exists() || sf.length() < 100000) {
                 try (InputStream in = context.getAssets().open("KawaiStereoGrand.sf3");
@@ -20,8 +33,8 @@ final class NativeSynth {
                     while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
                 }
             }
-            ready = nativeLoadSoundFont(sf.getAbsolutePath());
-            if (ready) {
+            boolean loaded = nativeLoadSoundFont(sf.getAbsolutePath());
+            if (loaded) {
                 File gm = new File(context.getFilesDir(), "GeneralUser-GS.sf2");
                 if (!gm.exists() || gm.length() < 10000000) {
                     try (InputStream in = context.getAssets().open("GeneralUser-GS.sf2");
@@ -31,30 +44,104 @@ final class NativeSynth {
                         while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
                     }
                 }
-                ready = nativeLoadGeneralSoundFont(gm.getAbsolutePath());
+                loaded = nativeLoadGeneralSoundFont(gm.getAbsolutePath());
             }
-            if (!ready) nativeShutdown();
-            return ready;
+            if (!loaded || !startAudioOutput()) {
+                closeAudioOutput();
+                nativeShutdown();
+                return false;
+            }
+            ready = true;
+            return true;
         } catch (Throwable error) {
+            closeAudioOutput();
             try { nativeShutdown(); } catch (Throwable ignored) {}
             ready = false;
             return false;
         }
     }
+
+    private boolean startAudioOutput() {
+        int min = AudioTrack.getMinBufferSize(SAMPLE_RATE,
+                AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT);
+        if (min <= 0) return false;
+        int bufferBytes = Math.max(min * 2, FRAMES_PER_BLOCK * 2 * 4);
+        AudioAttributes attributes = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build();
+        AudioFormat format = new AudioFormat.Builder()
+                .setSampleRate(SAMPLE_RATE)
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                .build();
+        audioTrack = new AudioTrack(attributes, format, bufferBytes,
+                AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE);
+        if (audioTrack.getState() != AudioTrack.STATE_INITIALIZED) {
+            audioTrack.release();
+            audioTrack = null;
+            return false;
+        }
+        audioTrack.play();
+        audioRunning = true;
+        audioThread = new Thread(() -> {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
+            while (audioRunning) {
+                nativeRender(audioBuffer, FRAMES_PER_BLOCK);
+                int written = audioTrack.write(audioBuffer, 0, audioBuffer.length,
+                        AudioTrack.WRITE_BLOCKING);
+                if (written < 0) {
+                    audioRunning = false;
+                    break;
+                }
+            }
+        }, "KeysWorship-PCM");
+        audioThread.start();
+        return true;
+    }
+
+    private void closeAudioOutput() {
+        audioRunning = false;
+        if (audioThread != null) {
+            try { audioThread.join(500); } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            audioThread = null;
+        }
+        if (audioTrack != null) {
+            try { audioTrack.pause(); audioTrack.flush(); } catch (Throwable ignored) {}
+            audioTrack.release();
+            audioTrack = null;
+        }
+    }
+
     void noteOn(int channel, int note, int velocity) { if (ready) nativeNoteOn(channel, note, velocity); }
     void noteOff(int channel, int note) { if (ready) nativeNoteOff(channel, note); }
     void controlChange(int channel, int cc, int value) { if (ready) nativeCC(channel, cc, value); }
     void pitchBend(int channel, int value) { if (ready) nativePitchBend(channel, value); }
-    void setVolume(float value) { if (ready) { int level=Math.round(Math.max(0f,Math.min(1f,value))*127f); for(int ch=0;ch<16;ch++) if(ch!=9) nativeCC(ch,7,level); } }
+    void setVolume(float value) {
+        if (ready) {
+            int level = Math.round(Math.max(0f, Math.min(1f, value)) * 127f);
+            for (int ch = 0; ch < 16; ch++) if (ch != 9) nativeCC(ch, 7, level);
+        }
+    }
     void setTone(int tone) { if (ready) { nativeProgram(tone, -1); nativeTone(tone); } }
     void setChannelTone(int channel, int tone) { if (ready) nativeProgram(tone, channel); }
     void setEffects(float room, float chorus) { if (ready) nativeEffects(room, chorus); }
-    void setSustain(boolean enabled) { for (int ch=0; ch<16; ch++) if(ch!=9) controlChange(ch, 64, enabled ? 127 : 0); }
-    void close() { if (ready) nativeShutdown(); ready = false; }
+    void setSustain(boolean enabled) {
+        for (int ch = 0; ch < 16; ch++) if (ch != 9)
+            controlChange(ch, 64, enabled ? 127 : 0);
+    }
+    void close() {
+        ready = false;
+        closeAudioOutput();
+        nativeShutdown();
+    }
 
     private static native boolean nativeInit();
     private static native boolean nativeLoadSoundFont(String path);
     private static native boolean nativeLoadGeneralSoundFont(String path);
+    private static native void nativeRender(short[] output, int frames);
     private static native void nativeNoteOn(int channel, int note, int velocity);
     private static native void nativeNoteOff(int channel, int note);
     private static native void nativeCC(int channel, int controller, int value);
