@@ -5,6 +5,10 @@ import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.media.midi.*;
+import android.media.AudioAttributes;
+import android.media.SoundPool;
+import android.net.Uri;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -24,6 +28,14 @@ public class MainActivity extends Activity {
     private final String[] padLabels=DEFAULT_PAD_NAMES.clone();
     private final float[] padVolumes={.85f,.8f,.8f,.65f,.7f,.8f,.7f,.75f};
     private final Button[] padButtons=new Button[8];
+    private final String[] padSampleUris=new String[8];
+    private final boolean[] padLoop=new boolean[8];
+    private final int[] padSampleIds=new int[8];
+    private final int[] padStreamIds=new int[8];
+    private final Map<Integer,Integer> sampleIdToPad=new HashMap<>();
+    private SoundPool padSoundPool;
+    private int pendingPadImport=-1;
+    private static final int REQUEST_PAD_WAV=731;
     private float padMaster=.8f;
     
     private final int bg=Color.rgb(12,15,20), panel=Color.rgb(25,31,40), lime=Color.rgb(190,245,40);
@@ -79,6 +91,7 @@ public class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(5894|1024|512);
         engine=new PianoEngine();
         loadPadSettings();
+        initPadSampler();
         buildUi();
         midi=(MidiManager)getSystemService(Context.MIDI_SERVICE);
         initSampledEngine();
@@ -205,10 +218,70 @@ public class MainActivity extends Activity {
         else if(engine!=null)engine.setPatch(tone);
     }
 
-    private void loadPadSettings(){SharedPreferences p=getSharedPreferences("keys_worship_pads",MODE_PRIVATE);padMaster=p.getFloat("master",.8f);for(int i=0;i<8;i++){padNotes[i]=p.getInt("note"+i,DEFAULT_PAD_NOTES[i]);padLabels[i]=p.getString("label"+i,DEFAULT_PAD_NAMES[i]);padVolumes[i]=p.getFloat("volume"+i,padVolumes[i]);}}
-    private void savePadSettings(){SharedPreferences.Editor e=getSharedPreferences("keys_worship_pads",MODE_PRIVATE).edit().putFloat("master",padMaster);for(int i=0;i<8;i++){e.putInt("note"+i,padNotes[i]).putString("label"+i,padLabels[i]).putFloat("volume"+i,padVolumes[i]);}e.apply();}
-    private void triggerPad(int index){if(!sampledReady){Toast.makeText(this,"Banco de sons ainda está carregando",Toast.LENGTH_SHORT).show();return;}int velocity=Math.max(1,Math.min(127,Math.round(110*padVolumes[index])));sampled.noteOn(9,padNotes[index],velocity);playbackHandler.postDelayed(()->{if(sampledReady)sampled.noteOff(9,padNotes[index]);},180);}
-    private void editPad(int index,Button button){String[] choices={"Kick","Snare","Clap","Closed Hi-hat","Open Hi-hat","Crash Cymbal","Ride Cymbal","Shaker","Tambourine","Cowbell","Low Conga","High Conga","Low Tom","High Tom","Claves","Woodblock","Hand Clap","Triangle"};int[] notes={36,38,39,42,46,49,51,70,54,56,64,63,45,50,75,76,39,81};new android.app.AlertDialog.Builder(this).setTitle("ATRIBUIR SOM AO PAD "+(index+1)).setItems(choices,(d,which)->{padNotes[index]=notes[which];padLabels[index]=choices[which].toUpperCase(Locale.ROOT);button.setText(padLabels[index]);savePadSettings();}).setNeutralButton("Restaurar padrão",(d,w)->{padNotes[index]=DEFAULT_PAD_NOTES[index];padLabels[index]=DEFAULT_PAD_NAMES[index];button.setText(padLabels[index]);savePadSettings();}).show();}
+    private void loadPadSettings(){SharedPreferences p=getSharedPreferences("keys_worship_pads",MODE_PRIVATE);padMaster=p.getFloat("master",.8f);for(int i=0;i<8;i++){padNotes[i]=p.getInt("note"+i,DEFAULT_PAD_NOTES[i]);padLabels[i]=p.getString("label"+i,DEFAULT_PAD_NAMES[i]);padVolumes[i]=p.getFloat("volume"+i,padVolumes[i]);padSampleUris[i]=p.getString("sampleUri"+i,null);padLoop[i]=p.getBoolean("loop"+i,false);}}
+    private void savePadSettings(){SharedPreferences.Editor e=getSharedPreferences("keys_worship_pads",MODE_PRIVATE).edit().putFloat("master",padMaster);for(int i=0;i<8;i++){e.putInt("note"+i,padNotes[i]).putString("label"+i,padLabels[i]).putFloat("volume"+i,padVolumes[i]).putBoolean("loop"+i,padLoop[i]);if(padSampleUris[i]!=null)e.putString("sampleUri"+i,padSampleUris[i]);else e.remove("sampleUri"+i);}e.apply();}
+    private void initPadSampler(){
+        AudioAttributes attrs=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
+        padSoundPool=new SoundPool.Builder().setMaxStreams(8).setAudioAttributes(attrs).build();
+        padSoundPool.setOnLoadCompleteListener((pool,sampleId,statusCode)->{
+            Integer pad=sampleIdToPad.get(sampleId);
+            if(pad!=null&&statusCode==0){padSampleIds[pad]=sampleId;Toast.makeText(this,"Sample carregado no PAD "+(pad+1),Toast.LENGTH_SHORT).show();}
+            else if(pad!=null){padSampleIds[pad]=0;Toast.makeText(this,"Não foi possível carregar este WAV",Toast.LENGTH_SHORT).show();}
+        });
+        for(int i=0;i<8;i++)if(padSampleUris[i]!=null)loadPadSample(i);
+    }
+    private void loadPadSample(int index){
+        if(padSoundPool==null||padSampleUris[index]==null)return;
+        try{int id=padSoundPool.load(this,Uri.parse(padSampleUris[index]),1);if(id!=0)sampleIdToPad.put(id,index);}
+        catch(Exception error){padSampleIds[index]=0;}
+    }
+    private void choosePadWav(int index){
+        pendingPadImport=index;
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("audio/*");intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(intent,REQUEST_PAD_WAV);
+    }
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==REQUEST_PAD_WAV&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null&&pendingPadImport>=0){
+            int index=pendingPadImport;Uri uri=data.getData();
+            try{getContentResolver().takePersistableUriPermission(uri,data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
+            if(padStreamIds[index]!=0&&padSoundPool!=null){padSoundPool.stop(padStreamIds[index]);padStreamIds[index]=0;}
+            padSampleUris[index]=uri.toString();padSampleIds[index]=0;savePadSettings();loadPadSample(index);
+            padLabels[index]="WAV PAD "+(index+1);if(padButtons[index]!=null)padButtons[index].setText(padLabels[index]);
+        }
+        pendingPadImport=-1;
+    }
+    private void triggerPad(int index){
+        if(padSampleIds[index]!=0&&padSoundPool!=null){
+            if(padLoop[index]&&padStreamIds[index]!=0){padSoundPool.stop(padStreamIds[index]);padStreamIds[index]=0;return;}
+            float volume=Math.max(0f,Math.min(1f,padMaster*padVolumes[index]));
+            padStreamIds[index]=padSoundPool.play(padSampleIds[index],volume,volume,1,padLoop[index]?-1:0,1f);
+            return;
+        }
+        if(!sampledReady){Toast.makeText(this,"Banco de sons ainda está carregando",Toast.LENGTH_SHORT).show();return;}
+        int velocity=Math.max(1,Math.min(127,Math.round(110*padVolumes[index])));
+        sampled.noteOn(9,padNotes[index],velocity);
+        final int note=padNotes[index];
+        playbackHandler.postDelayed(()->{if(sampledReady)sampled.noteOff(9,note);},180);
+    }
+    private void editPad(int index,Button button){
+        String[] choices={"Kick","Snare","Clap","Closed Hi-hat","Open Hi-hat","Crash Cymbal","Ride Cymbal","Shaker","Tambourine","Cowbell","Low Conga","High Conga","Low Tom","High Tom","Claves","Woodblock","Hand Clap","Triangle","Alternar One Shot / Loop"};
+        int[] notes={36,38,39,42,46,49,51,70,54,56,64,63,45,50,75,76,39,81};
+        new android.app.AlertDialog.Builder(this).setTitle("ATRIBUIR SOM AO PAD "+(index+1))
+            .setItems(choices,(d,which)->{
+                if(which==18){padLoop[index]=!padLoop[index];savePadSettings();Toast.makeText(this,padLoop[index]?"Modo Loop ativado":"Modo One Shot ativado",Toast.LENGTH_SHORT).show();return;}
+                padNotes[index]=notes[which];padSampleUris[index]=null;padSampleIds[index]=0;
+                padLabels[index]=choices[which].toUpperCase(Locale.ROOT);button.setText(padLabels[index]);savePadSettings();
+            }).setPositiveButton("Importar WAV",(d,w)->choosePadWav(index))
+            .setNeutralButton("Restaurar GM",(d,w)->{
+                if(padStreamIds[index]!=0&&padSoundPool!=null)padSoundPool.stop(padStreamIds[index]);
+                padSampleUris[index]=null;padSampleIds[index]=0;padLoop[index]=false;
+                padNotes[index]=DEFAULT_PAD_NOTES[index];padLabels[index]=DEFAULT_PAD_NAMES[index];
+                button.setText(padLabels[index]);savePadSettings();
+            }).setNegativeButton("Fechar",null).show();
+    }
     private void showPadMixer(){LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(24,8,24,8);TextView title=text("VOLUME GERAL DOS PADS",12,Color.WHITE,true);box.addView(title);SeekBar master=new SeekBar(this);master.setMax(100);master.setProgress((int)(padMaster*100));box.addView(master);master.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean user){if(user){padMaster=p/100f;if(sampledReady)sampled.controlChange(9,7,Math.round(padMaster*127));savePadSettings();}}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});for(int i=0;i<8;i++){final int ix=i;TextView label=text(padLabels[i]+" • VOLUME",10,Color.LTGRAY,true);box.addView(label);SeekBar level=new SeekBar(this);level.setMax(100);level.setProgress((int)(padVolumes[i]*100));box.addView(level);level.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean user){if(user){padVolumes[ix]=p/100f;savePadSettings();}}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});}new android.app.AlertDialog.Builder(this).setTitle("MIXER DE PADS").setView(box).setPositiveButton("OK",null).show();}
     private int shapeVelocity(int v){float x=Math.max(0,Math.min(127,v))/127f;if(velocityCurve==1)x=(float)Math.pow(x,.72);else if(velocityCurve==2)x=x*x;return Math.max(1,Math.round(x*127));}
     private void recordEvent(boolean on,int n,int v,int ch){if(recording&&!playingRecording)take.add(new RecordedEvent(on,n,v,ch,android.os.SystemClock.elapsedRealtime()-recordingStart));}
@@ -335,6 +408,6 @@ public class MainActivity extends Activity {
         }
         class PaintCompat{android.graphics.Paint p=new android.graphics.Paint(3);}
     }
-    @Override protected void onDestroy(){super.onDestroy();for(MidiInputPort p:inputPorts.values())try{p.close();}catch(IOException ignored){}for(MidiDevice d:opened.values())try{d.close();}catch(IOException ignored){}if(engine!=null)engine.close();if(sampled!=null)sampled.close();}
+    @Override protected void onDestroy(){super.onDestroy();for(MidiInputPort p:inputPorts.values())try{p.close();}catch(IOException ignored){}for(MidiDevice d:opened.values())try{d.close();}catch(IOException ignored){}if(engine!=null)engine.close();if(sampled!=null)sampled.close();if(padSoundPool!=null){for(int stream:padStreamIds)if(stream!=0)padSoundPool.stop(stream);padSoundPool.release();padSoundPool=null;}}
     static class GradientDrawableBg extends android.graphics.drawable.GradientDrawable{GradientDrawableBg(int c,int r){setColor(c);setCornerRadius(r);}}
 }
