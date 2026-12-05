@@ -1,0 +1,133 @@
+package com.keysworship;
+
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.media.midi.*;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.*;
+import java.io.IOException;
+import java.util.*;
+
+public class MainActivity extends Activity {
+    private final int bg=Color.rgb(12,15,20), panel=Color.rgb(25,31,40), lime=Color.rgb(190,245,40);
+    private PianoEngine engine;
+    private MidiManager midi;
+    private TextView status, patchName;
+    private int patch=0;
+    private boolean sustain=false;
+    private final Map<Integer,MidiDevice> opened=new HashMap<>();
+    private final MidiReceiver receiver=new MidiReceiver(){
+        @Override public void onSend(byte[] data,int offset,int count,long timestamp){
+            for(int i=offset;i<offset+count;){
+                int s=data[i++]&255;
+                if(s>=0xF8) continue;
+                if(s==0xF0){while(i<offset+count&&(data[i++]&255)!=0xF7){} continue;}
+                int cmd=s&0xF0,ch=s&15;
+                if(cmd==0x90||cmd==0x80){
+                    if(i+1>=offset+count) break;
+                    int note=data[i++]&127, vel=data[i++]&127;
+                    if(cmd==0x90&&vel>0) engine.noteOn(note,vel,ch); else engine.noteOff(note,ch);
+                } else if(cmd==0xB0){
+                    if(i+1>=offset+count) break;
+                    int cc=data[i++]&127,val=data[i++]&127;
+                    if(cc==64){sustain=val>=64;engine.setSustain(sustain);}
+                    if(cc==1) engine.setModulation(val/127f);
+                    if(cc==7) engine.setVolume(val/127f);
+                } else if(cmd==0xE0){
+                    if(i+1>=offset+count) break;
+                    int v=(data[i++]&127)|((data[i++]&127)<<7);
+                    engine.setPitch((v-8192)/8192f);
+                } else if(cmd==0xD0){ if(i<offset+count)i++; }
+                else if(cmd==0xA0){ if(i+1<offset+count){i+=2;} }
+            }
+        }
+    };
+
+    @Override public void onCreate(Bundle b){
+        super.onCreate(b);
+        getWindow().getDecorView().setSystemUiVisibility(5894|1024|512);
+        engine=new PianoEngine();
+        buildUi();
+        midi=(MidiManager)getSystemService(Context.MIDI_SERVICE);
+        scanMidi();
+        if(midi!=null)midi.registerDeviceCallback(new MidiManager.DeviceCallback(){
+            @Override public void onDeviceAdded(MidiDeviceInfo info){scanMidi();}
+            @Override public void onDeviceRemoved(MidiDeviceInfo info){scanMidi();}
+        },null);
+    }
+
+    private TextView text(String s,int size,int color,boolean bold){
+        TextView t=new TextView(this);t.setText(s);t.setTextColor(color);t.setTextSize(size);
+        if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;
+    }
+    private GradientDrawableBg shape(int color,int radius){
+        return new GradientDrawableBg(color,radius);
+    }
+    private void buildUi(){
+        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(18,12,18,10);root.setBackgroundColor(bg);setContentView(root);
+        LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);root.addView(top,new LinearLayout.LayoutParams(-1,52));
+        TextView logo=text("KEYS",22,Color.WHITE,true);top.addView(logo);
+        TextView worship=text(" WORSHIP",22,lime,true);top.addView(worship);
+        View spacer=new View(this);top.addView(spacer,new LinearLayout.LayoutParams(0,1,1));
+        status=text("MIDI: procurando teclado…",12,Color.LTGRAY,false);top.addView(status);
+        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(16,12,16,12);card.setBackground(shape(panel,18));LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,0,1);cp.topMargin=8;root.addView(card,cp);
+        TextView over=text("INSTRUMENTO",11,Color.LTGRAY,true);card.addView(over);
+        patchName=text("Grand Piano",25,Color.WHITE,true);LinearLayout.LayoutParams pn=new LinearLayout.LayoutParams(-1,-2);pn.topMargin=3;card.addView(patchName,pn);
+        LinearLayout patches=new LinearLayout(this);LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,48);pp.topMargin=9;card.addView(patches,pp);
+        String[] names={"Grand Piano","Warm Piano","Stage Piano"};
+        for(int i=0;i<3;i++){final int ix=i;Button bt=new Button(this);bt.setText(names[i]);bt.setTextSize(11);bt.setAllCaps(false);bt.setTextColor(Color.WHITE);bt.setBackground(shape(i==patch?Color.rgb(67,87,25):Color.rgb(40,47,57),14));LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,-1,1);bp.setMargins(3,0,3,0);patches.addView(bt,bp);bt.setOnClickListener(v->{patch=ix;engine.setPatch(ix);patchName.setText(names[ix]);for(int j=0;j<patches.getChildCount();j++)patches.getChildAt(j).setBackground(shape(j==patch?Color.rgb(67,87,25):Color.rgb(40,47,57),14));});}
+        LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams ctr=new LinearLayout.LayoutParams(-1,54);ctr.topMargin=6;card.addView(controls,ctr);
+        Button connect=new Button(this);connect.setText("CONECTAR MIDI");connect.setTextSize(11);connect.setAllCaps(false);connect.setTextColor(lime);connect.setBackground(shape(Color.rgb(40,47,57),12));controls.addView(connect);connect.setOnClickListener(v->scanMidi());
+        Button hold=new Button(this);hold.setText("SUSTAIN: OFF");hold.setTextSize(11);hold.setAllCaps(false);hold.setTextColor(Color.WHITE);hold.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(-2,-1);hp.leftMargin=8;controls.addView(hold,hp);hold.setOnClickListener(v->{sustain=!sustain;engine.setSustain(sustain);hold.setText("SUSTAIN: "+(sustain?"ON":"OFF"));});
+        View sp=new View(this);controls.addView(sp,new LinearLayout.LayoutParams(0,1,1));
+        TextView vol=text("VOLUME",10,Color.LTGRAY,true);controls.addView(vol);
+        SeekBar volume=new SeekBar(this);volume.setMax(100);volume.setProgress(80);LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(150,-2);vp.leftMargin=8;controls.addView(volume,vp);volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean u){engine.setVolume(p/100f);}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+        TextView hint=text("TOQUE NAS TECLAS OU CONECTE O SMK-37 VIA USB-C / OTG",10,Color.LTGRAY,true);LinearLayout.LayoutParams hnp=new LinearLayout.LayoutParams(-1,-2);hnp.topMargin=10;root.addView(hint,hnp);
+        PianoView keys=new PianoView(this);LinearLayout.LayoutParams kp=new LinearLayout.LayoutParams(-1,0,1);kp.topMargin=6;root.addView(keys,kp);
+        TextView foot=text("ÁUDIO DO CELULAR  •  MIDI USB  •  SEM INTERNET",9,Color.GRAY,false);foot.setGravity(Gravity.CENTER);root.addView(foot,new LinearLayout.LayoutParams(-1,20));
+    }
+
+    private void scanMidi(){
+        if(midi==null){status.setText("MIDI não disponível neste aparelho");return;}
+        MidiDeviceInfo[] devices=midi.getDevices();
+        if(devices.length==0){status.setText("MIDI: conecte o SMK-37 via OTG");return;}
+        status.setText("MIDI: "+devices.length+" dispositivo(s) encontrado(s)");
+        for(MidiDeviceInfo info:devices){
+            boolean hasOut=false;for(MidiDeviceInfo.PortInfo p:info.getPorts())if(p.getType()==MidiDeviceInfo.PortInfo.TYPE_OUTPUT)hasOut=true;
+            if(!hasOut||opened.containsKey(info.getId()))continue;
+            midi.openDevice(info,device->{
+                if(device==null)return;
+                opened.put(info.getId(),device);
+                for(MidiDeviceInfo.PortInfo p:info.getPorts())if(p.getType()==MidiDeviceInfo.PortInfo.TYPE_OUTPUT){
+                    MidiOutputPort port=device.openOutputPort(p.getPortNumber());if(port!=null)port.connect(receiver);
+                }
+                runOnUiThread(()->status.setText("MIDI conectado: "+info.getProperties().getString(MidiDeviceInfo.PROPERTY_NAME)));
+            },null);
+        }
+    }
+
+    private class PianoView extends View{
+        private final PaintCompat paint=new PaintCompat();
+        private final int first=48, count=24;private final Set<Integer> down=new HashSet<>();
+        PianoView(Context c){super(c);setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
+        @Override protected void onDraw(android.graphics.Canvas c){
+            super.onDraw(c);float w=getWidth()/(float)count,h=getHeight();
+            for(int i=0;i<count;i++){int n=first+i;boolean black=isBlack(n);if(!black){paint.p.setColor(down.contains(n)?lime:Color.WHITE);c.drawRoundRect(i*w+1,1,(i+1)*w-1,h-2,7,7,paint.p);paint.p.setColor(Color.rgb(30,34,40));paint.p.setStrokeWidth(1);c.drawLine((i+1)*w,0,(i+1)*w,h,paint.p);}}
+            for(int i=0;i<count;i++){int n=first+i;if(isBlack(n)){float x=(i+0.68f)*w;paint.p.setColor(down.contains(n)?lime:Color.rgb(20,23,29));c.drawRoundRect(x,0,x+w*.62f,h*.62f,5,5,paint.p);}}
+        }
+        private boolean isBlack(int n){int k=n%12;return k==1||k==3||k==6||k==8||k==10;}
+        @Override public boolean onTouchEvent(MotionEvent e){
+            float w=getWidth()/(float)count;int idx=Math.max(0,Math.min(count-1,(int)(e.getX()/w)));int note=first+idx;
+            if(e.getAction()==MotionEvent.ACTION_DOWN||e.getAction()==MotionEvent.ACTION_MOVE){if(!down.contains(note)){down.add(note);engine.noteOn(note,100,0);invalidate();}return true;}
+            if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_CANCEL){for(int n:down)engine.noteOff(n,0);down.clear();invalidate();return true;}return true;
+        }
+        class PaintCompat{android.graphics.Paint p=new android.graphics.Paint(3);}
+    }
+    @Override protected void onDestroy(){super.onDestroy();for(MidiDevice d:opened.values())try{d.close();}catch(IOException ignored){}engine.close();}
+    static class GradientDrawableBg extends android.graphics.drawable.GradientDrawable{GradientDrawableBg(int c,int r){setColor(c);setCornerRadius(r);}}
+}
