@@ -16,6 +16,8 @@ import java.util.*;
 public class MainActivity extends Activity {
     private final int bg=Color.rgb(12,15,20), panel=Color.rgb(25,31,40), lime=Color.rgb(190,245,40);
     private PianoEngine engine;
+    private NativeSynth sampled;
+    private boolean sampledReady=false;
     private MidiManager midi;
     private TextView status, patchName, lastNote;
     private PianoView pianoView;
@@ -34,17 +36,17 @@ public class MainActivity extends Activity {
                 if(cmd==0x90||cmd==0x80){
                     if(i+1>=offset+count) break;
                     int note=data[i++]&127, vel=data[i++]&127;
-                    if(cmd==0x90&&vel>0){engine.noteOn(note,vel,ch);showPlayedNote(note,true);} else {engine.noteOff(note,ch);showPlayedNote(note,false);}
+                    if(cmd==0x90&&vel>0){playNoteOn(note,vel,ch);showPlayedNote(note,true);} else {playNoteOff(note,ch);showPlayedNote(note,false);}
                 } else if(cmd==0xB0){
                     if(i+1>=offset+count) break;
                     int cc=data[i++]&127,val=data[i++]&127;
-                    if(cc==64){sustain=val>=64;engine.setSustain(sustain);}
-                    if(cc==1) engine.setModulation(val/127f);
-                    if(cc==7) engine.setVolume(val/127f);
+                    if(cc==64)sustain=val>=64;
+                    if(sampledReady) sampled.controlChange(ch,cc,val);
+                    else {if(cc==64&&engine!=null)engine.setSustain(sustain);if(cc==1&&engine!=null)engine.setModulation(val/127f);if(cc==7&&engine!=null)engine.setVolume(val/127f);}
                 } else if(cmd==0xE0){
                     if(i+1>=offset+count) break;
                     int v=(data[i++]&127)|((data[i++]&127)<<7);
-                    engine.setPitch((v-8192)/8192f);
+                    if(sampledReady)sampled.pitchBend(ch,v);else if(engine!=null)engine.setPitch((v-8192)/8192f);
                 } else if(cmd==0xD0){ if(i<offset+count)i++; }
                 else if(cmd==0xA0){ if(i+1<offset+count){i+=2;} }
             }
@@ -57,6 +59,7 @@ public class MainActivity extends Activity {
         engine=new PianoEngine();
         buildUi();
         midi=(MidiManager)getSystemService(Context.MIDI_SERVICE);
+        initSampledEngine();
         scanMidi();
         if(midi!=null)midi.registerDeviceCallback(new MidiManager.DeviceCallback(){
             @Override public void onDeviceAdded(MidiDeviceInfo info){scanMidi();}
@@ -83,18 +86,56 @@ public class MainActivity extends Activity {
         patchName=text("Grand Piano",25,Color.WHITE,true);LinearLayout.LayoutParams pn=new LinearLayout.LayoutParams(-1,-2);pn.topMargin=3;card.addView(patchName,pn);
         LinearLayout patches=new LinearLayout(this);LinearLayout.LayoutParams pp=new LinearLayout.LayoutParams(-1,48);pp.topMargin=9;card.addView(patches,pp);
         String[] names={"Grand Piano","Warm Piano","Stage Piano"};
-        for(int i=0;i<3;i++){final int ix=i;Button bt=new Button(this);bt.setText(names[i]);bt.setTextSize(11);bt.setAllCaps(false);bt.setTextColor(Color.WHITE);bt.setBackground(shape(i==patch?Color.rgb(67,87,25):Color.rgb(40,47,57),14));LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,-1,1);bp.setMargins(3,0,3,0);patches.addView(bt,bp);bt.setOnClickListener(v->{patch=ix;engine.setPatch(ix);patchName.setText(names[ix]);for(int j=0;j<patches.getChildCount();j++)patches.getChildAt(j).setBackground(shape(j==patch?Color.rgb(67,87,25):Color.rgb(40,47,57),14));});}
+        for(int i=0;i<3;i++){final int ix=i;Button bt=new Button(this);bt.setText(names[i]);bt.setTextSize(11);bt.setAllCaps(false);bt.setTextColor(Color.WHITE);bt.setBackground(shape(i==patch?Color.rgb(67,87,25):Color.rgb(40,47,57),14));LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(0,-1,1);bp.setMargins(3,0,3,0);patches.addView(bt,bp);bt.setOnClickListener(v->{patch=ix;setTone(ix);patchName.setText(names[ix]);for(int j=0;j<patches.getChildCount();j++)patches.getChildAt(j).setBackground(shape(j==patch?Color.rgb(67,87,25):Color.rgb(40,47,57),14));});}
         LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams ctr=new LinearLayout.LayoutParams(-1,54);ctr.topMargin=6;card.addView(controls,ctr);
         Button patchToggle=new Button(this);patchToggle.setText("SOM INTERNO: OFF");patchToggle.setTextSize(11);patchToggle.setAllCaps(false);patchToggle.setTextColor(lime);patchToggle.setBackground(shape(Color.rgb(40,47,57),12));controls.addView(patchToggle);patchToggle.setOnClickListener(v->{keyboardLocalSound=!keyboardLocalSound;setKeyboardLocalControl(keyboardLocalSound);patchToggle.setText("SOM INTERNO: "+(keyboardLocalSound?"ON":"OFF"));});
         Button connect=new Button(this);connect.setText("CONECTAR MIDI");connect.setTextSize(11);connect.setAllCaps(false);connect.setTextColor(lime);connect.setBackground(shape(Color.rgb(40,47,57),12));controls.addView(connect);connect.setOnClickListener(v->scanMidi());
-        Button hold=new Button(this);hold.setText("SUSTAIN: OFF");hold.setTextSize(11);hold.setAllCaps(false);hold.setTextColor(Color.WHITE);hold.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(-2,-1);hp.leftMargin=8;controls.addView(hold,hp);hold.setOnClickListener(v->{sustain=!sustain;engine.setSustain(sustain);hold.setText("SUSTAIN: "+(sustain?"ON":"OFF"));});
+        Button hold=new Button(this);hold.setText("SUSTAIN: OFF");hold.setTextSize(11);hold.setAllCaps(false);hold.setTextColor(Color.WHITE);hold.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(-2,-1);hp.leftMargin=8;controls.addView(hold,hp);hold.setOnClickListener(v->{sustain=!sustain;setSustainState(sustain);hold.setText("SUSTAIN: "+(sustain?"ON":"OFF"));});
         View sp=new View(this);controls.addView(sp,new LinearLayout.LayoutParams(0,1,1));
         TextView vol=text("VOLUME",10,Color.LTGRAY,true);controls.addView(vol);
-        SeekBar volume=new SeekBar(this);volume.setMax(100);volume.setProgress(80);LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(150,-2);vp.leftMargin=8;controls.addView(volume,vp);volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean u){engine.setVolume(p/100f);}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+        SeekBar volume=new SeekBar(this);volume.setMax(100);volume.setProgress(80);LinearLayout.LayoutParams vp=new LinearLayout.LayoutParams(150,-2);vp.leftMargin=8;controls.addView(volume,vp);volume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int p,boolean u){setEngineVolume(p/100f);}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
         TextView hint=text("TOQUE NAS TECLAS OU CONECTE O SMK-37 VIA USB-C / OTG",10,Color.LTGRAY,true);LinearLayout.LayoutParams hnp=new LinearLayout.LayoutParams(-1,-2);hnp.topMargin=10;root.addView(hint,hnp);
         lastNote=text("AGUARDANDO NOTA  •  TOQUE UMA TECLA",14,lime,true);LinearLayout.LayoutParams lnp=new LinearLayout.LayoutParams(-1,30);lnp.topMargin=5;root.addView(lastNote,lnp);
         pianoView=new PianoView(this);LinearLayout.LayoutParams kp=new LinearLayout.LayoutParams(-1,0,1);kp.topMargin=4;root.addView(pianoView,kp);
         TextView foot=text("ÁUDIO DO CELULAR  •  MIDI USB  •  SEM INTERNET",9,Color.GRAY,false);foot.setGravity(Gravity.CENTER);root.addView(foot,new LinearLayout.LayoutParams(-1,20));
+    }
+
+    private void initSampledEngine(){
+        try{
+            sampled=new NativeSynth();
+            sampledReady=sampled.initialize(this);
+            if(sampledReady){
+                if(engine!=null){engine.close();engine=null;}
+                sampled.setVolume(.80f);
+                sampled.setTone(patch);
+                status.setText("PIANO SAMPLED • PRONTO PARA TOCAR");
+            }else{
+                status.setText("PIANO PADRÃO • SINTETIZADOR DE RESERVA");
+            }
+        }catch(Throwable error){
+            sampledReady=false;
+            status.setText("PIANO PADRÃO • SINTETIZADOR DE RESERVA");
+        }
+    }
+    private void playNoteOn(int note,int velocity,int channel){
+        if(sampledReady)sampled.noteOn(channel,note,velocity);
+        else if(engine!=null)engine.noteOn(note,velocity,channel);
+    }
+    private void playNoteOff(int note,int channel){
+        if(sampledReady)sampled.noteOff(channel,note);
+        else if(engine!=null)engine.noteOff(note,channel);
+    }
+    private void setSustainState(boolean enabled){
+        if(sampledReady)sampled.setSustain(enabled);
+        else if(engine!=null)engine.setSustain(enabled);
+    }
+    private void setEngineVolume(float value){
+        if(sampledReady)sampled.setVolume(value);
+        else if(engine!=null)engine.setVolume(value);
+    }
+    private void setTone(int tone){
+        if(sampledReady)sampled.setTone(tone);
+        else if(engine!=null)engine.setPatch(tone);
     }
 
     // MIDI CC 122 (Local Control) alterna o gerador de som interno do teclado.
@@ -147,11 +188,11 @@ public class MainActivity extends Activity {
         private boolean isBlack(int n){int k=n%12;return k==1||k==3||k==6||k==8||k==10;}
         @Override public boolean onTouchEvent(MotionEvent e){
             float w=getWidth()/(float)count;int idx=Math.max(0,Math.min(count-1,(int)(e.getX()/w)));int note=first+idx;
-            if(e.getAction()==MotionEvent.ACTION_DOWN||e.getAction()==MotionEvent.ACTION_MOVE){if(!down.contains(note)){down.add(note);engine.noteOn(note,100,0);showPlayedNote(note,true);invalidate();}return true;}
-            if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_CANCEL){for(int n:down){engine.noteOff(n,0);showPlayedNote(n,false);}down.clear();invalidate();return true;}return true;
+            if(e.getAction()==MotionEvent.ACTION_DOWN||e.getAction()==MotionEvent.ACTION_MOVE){if(!down.contains(note)){down.add(note);playNoteOn(note,100,0);showPlayedNote(note,true);invalidate();}return true;}
+            if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_CANCEL){for(int n:down){playNoteOff(n,0);showPlayedNote(n,false);}down.clear();invalidate();return true;}return true;
         }
         class PaintCompat{android.graphics.Paint p=new android.graphics.Paint(3);}
     }
-    @Override protected void onDestroy(){super.onDestroy();for(MidiInputPort p:inputPorts.values())try{p.close();}catch(IOException ignored){}for(MidiDevice d:opened.values())try{d.close();}catch(IOException ignored){}engine.close();}
+    @Override protected void onDestroy(){super.onDestroy();for(MidiInputPort p:inputPorts.values())try{p.close();}catch(IOException ignored){}for(MidiDevice d:opened.values())try{d.close();}catch(IOException ignored){}if(engine!=null)engine.close();if(sampled!=null)sampled.close();}
     static class GradientDrawableBg extends android.graphics.drawable.GradientDrawable{GradientDrawableBg(int c,int r){setColor(c);setCornerRadius(r);}}
 }
