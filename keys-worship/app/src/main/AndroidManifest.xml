@@ -1,9 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <supports-screens
+        android:smallScreens="true"
+        android:normalScreens="true"
+        android:largeScreens="true"
+        android:xlargeScreens="true"
+        android:anyDensity="true" />
     <uses-feature android:name="android.software.midi" android:required="false" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
-    <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="Keys Worship" android:usesCleartextTraffic="false">
-        <activity android:name=".MainActivity" android:screenOrientation="landscape" android:exported="true">
-            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    <application
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:label="Keys Worship"
+        android:usesCleartextTraffic="false"
+        android:resizeableActivity="true">
+        <activity
+            android:name=".MainActivity"
+            android:screenOrientation="landscape"
+            android:resizeableActivity="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>
