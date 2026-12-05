@@ -23,6 +23,7 @@ import android.widget.*;
 import java.io.IOException;
 import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
+import java.io.InputStream;
 import java.util.*;
 
 public class MainActivity extends Activity {
@@ -42,6 +43,8 @@ public class MainActivity extends Activity {
     private int pendingPadImport=-1;
     private static final int REQUEST_PAD_WAV=731;
     private static final int REQUEST_MIDI_EXPORT=732;
+    private static final int REQUEST_BACKUP_EXPORT=733;
+    private static final int REQUEST_BACKUP_IMPORT=734;
     private float padMaster=.8f;
     private int tempoBpm=100;
     private boolean metronomeOn=false;
@@ -300,6 +303,8 @@ public class MainActivity extends Activity {
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
         if(requestCode==REQUEST_MIDI_EXPORT&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){writeMidiFile(data.getData());return;}
+        if(requestCode==REQUEST_BACKUP_EXPORT&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){writeSetlistBackup(data.getData());return;}
+        if(requestCode==REQUEST_BACKUP_IMPORT&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){readSetlistBackup(data.getData());return;}
         if(requestCode==REQUEST_PAD_WAV&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null&&pendingPadImport>=0){
             int index=pendingPadImport;Uri uri=data.getData();
             try{getContentResolver().takePersistableUriPermission(uri,data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
@@ -397,6 +402,21 @@ public class MainActivity extends Activity {
     private void showSecondaryPatchDialog(){String[] n=INSTRUMENT_NAMES;new android.app.AlertDialog.Builder(this).setTitle(performanceMode==1?"SEGUNDO TIMBRE":"PONTO DE SPLIT").setItems(performanceMode==1?n:new String[]{"Dó 3","Dó 4","Dó 5"},(d,w)->{if(performanceMode==1){secondaryPatch=w;if(sampledReady){sampled.setChannelTone(0,patch);sampled.setChannelTone(1,secondaryPatch);}}else{splitPoint=48+w*12;showSplitPatchDialog();}}).show();}
     private void showSplitPatchDialog(){String[] n=INSTRUMENT_NAMES;new android.app.AlertDialog.Builder(this).setTitle("TIMBRE DA REGIÃO GRAVE").setItems(n,(d,w)->{secondaryPatch=w;if(sampledReady){sampled.setChannelTone(0,patch);sampled.setChannelTone(1,secondaryPatch);}}).show();}
     private void showVelocityDialog(){String[] n={"Natural","Leve","Pesada"};new android.app.AlertDialog.Builder(this).setTitle("VELOCITY").setSingleChoiceItems(n,velocityCurve,(d,w)->{velocityCurve=w;d.dismiss();}).show();}
+    private void showSetlistBackupDialog(){
+        new android.app.AlertDialog.Builder(this).setTitle("BACKUP DE SETLIST")
+            .setItems(new String[]{"Exportar backup (.kwset)","Importar backup (.kwset)"},(d,w)->{Intent i=new Intent(w==0?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("application/octet-stream");if(w==0){i.putExtra(Intent.EXTRA_TITLE,"Keys-Worship-Setlist.kwset");startActivityForResult(i,REQUEST_BACKUP_EXPORT);}else startActivityForResult(i,REQUEST_BACKUP_IMPORT);})
+            .setNegativeButton("Voltar",null).show();
+    }
+    private void writeSetlistBackup(Uri uri){
+        try{Properties props=new Properties();SharedPreferences p=getSharedPreferences("keys_worship_setlist",MODE_PRIVATE);for(int i=0;i<8;i++){String value=p.getString("s"+i,null);if(value!=null)props.setProperty("slot"+i,value);}props.setProperty("format","KeysWorshipSetlist-1");
+            try(OutputStream out=getContentResolver().openOutputStream(uri,"w")){if(out==null)throw new IOException("Destino indisponível");props.store(out,"Keys Worship setlist backup");}
+            Toast.makeText(this,"Backup exportado",Toast.LENGTH_LONG).show();
+        }catch(Exception e){Toast.makeText(this,"Falha no backup: "+e.getMessage(),Toast.LENGTH_LONG).show();}
+    }
+    private void readSetlistBackup(Uri uri){
+        try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Arquivo indisponível");Properties props=new Properties();props.load(in);if(!"KeysWorshipSetlist-1".equals(props.getProperty("format")))throw new IOException("Formato de backup inválido");SharedPreferences.Editor edit=getSharedPreferences("keys_worship_setlist",MODE_PRIVATE).edit();int count=0;for(int i=0;i<8;i++){String value=props.getProperty("slot"+i);if(value!=null){edit.putString("s"+i,value);count++;}}edit.apply();Toast.makeText(this,"Backup importado • "+count+" banco(s). Reabra a setlist para atualizar.",Toast.LENGTH_LONG).show();
+        }catch(Exception e){Toast.makeText(this,"Não foi possível importar: "+e.getMessage(),Toast.LENGTH_LONG).show();}
+    }
     private void showSetlistDialog(){
         SharedPreferences prefs=getSharedPreferences("keys_worship_setlist",MODE_PRIVATE);
         String[] slots=new String[8];
@@ -405,7 +425,7 @@ public class MainActivity extends Activity {
             slots[i]=saved==null?"Banco "+(i+1)+" • vazio":"Banco "+(i+1)+" • "+(saved.contains("|")?"salvo":"preset antigo");
         }
         new android.app.AlertDialog.Builder(this).setTitle("SETLIST • BANCOS DE PERFORMANCE")
-            .setItems(slots,(dialog,index)->showSetlistSlotActions(index)).setNegativeButton("Fechar",null).show();
+            .setItems(slots,(dialog,index)->showSetlistSlotActions(index)).setNeutralButton("Backup",(dialog,which)->showSetlistBackupDialog()).setNegativeButton("Fechar",null).show();
     }
     private void showSetlistSlotActions(int slot){
         SharedPreferences prefs=getSharedPreferences("keys_worship_setlist",MODE_PRIVATE);
