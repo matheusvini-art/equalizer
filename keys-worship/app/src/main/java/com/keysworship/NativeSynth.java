@@ -68,6 +68,10 @@ final class NativeSynth {
     void noteOff(int channel, int note) { if (ready) nativeNoteOff(channel, note); }
     void controlChange(int channel, int cc, int value) { if (ready) nativeCC(channel, cc, value); }
     void pitchBend(int channel, int value) { if (ready) nativePitchBend(channel, value); }
+    void setMidiProgram(int channel, int program) {
+        if (ready && channel >= 0 && channel < 16 && channel != 9)
+            nativeMidiProgram(channel, Math.max(0, Math.min(127, program)));
+    }
     void setVolume(float value) {
         if (ready) {
             int level = Math.round(Math.max(0f, Math.min(1f, value)) * 127f);
@@ -96,6 +100,7 @@ final class NativeSynth {
     private static native void nativeNoteOff(int channel, int note);
     private static native void nativeCC(int channel, int controller, int value);
     private static native void nativePitchBend(int channel, int value);
+    private static native void nativeMidiProgram(int channel, int program);
     private static native void nativeGain(float value);
     private static native void nativeTone(int tone);
     private static native void nativeProgram(int program, int channel);
