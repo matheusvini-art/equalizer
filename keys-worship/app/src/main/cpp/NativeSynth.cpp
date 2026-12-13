@@ -18,7 +18,7 @@ static AAudioStream* gAudioStream = nullptr;
 #define AUDIO_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "KeysWorshipAudio", __VA_ARGS__)
 #define AUDIO_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "KeysWorshipAudio", __VA_ARGS__)
 
-enum EventType : uint8_t { EV_NOTE_ON, EV_NOTE_OFF, EV_CC, EV_PITCH, EV_PROGRAM, EV_TONE, EV_EFFECTS, EV_GAIN };
+enum EventType : uint8_t { EV_NOTE_ON, EV_NOTE_OFF, EV_CC, EV_PITCH, EV_PROGRAM, EV_MIDI_PROGRAM, EV_TONE, EV_EFFECTS, EV_GAIN };
 struct MidiEvent { EventType type; int a, b, c; float x, y; };
 // Bounded lock-free MPMC queue: MIDI/UI producers never make the audio callback wait.
 static constexpr size_t EVENT_QUEUE_SIZE = 1024;
@@ -100,6 +100,10 @@ static void applyEvent(const MidiEvent& e) {
             }
             break;
         }
+        case EV_MIDI_PROGRAM:
+            if (e.a != 9 && gGeneralSoundFont != FLUID_FAILED)
+                fluid_synth_program_select(gSynth, e.a & 15, gGeneralSoundFont, 0, e.b & 127);
+            break;
         case EV_TONE: {
             int tone = e.a;
             double room = tone == 1 ? 0.18 : (tone == 2 ? 0.34 : 0.25);
@@ -286,6 +290,9 @@ JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeCC(JNIEnv*, jclass
 }
 JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativePitchBend(JNIEnv*, jclass, jint ch, jint value) {
     enqueue({EV_PITCH, ch, value, 0, 0.f, 0.f});
+}
+JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeMidiProgram(JNIEnv*, jclass, jint ch, jint program) {
+    enqueue({EV_MIDI_PROGRAM, ch, program, 0, 0.f, 0.f});
 }
 JNIEXPORT void JNICALL Java_com_keysworship_NativeSynth_nativeGain(JNIEnv*, jclass, jfloat value) {
     enqueue({EV_GAIN, 0, 0, 0, value, 0.f});
