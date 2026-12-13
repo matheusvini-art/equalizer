@@ -100,12 +100,22 @@ public class MainActivity extends Activity {
                     applyMidiCcMapping(cc,val);
                     if(sampledReady) sampled.controlChange(ch,cc,val);
                     else {if(cc==64&&engine!=null)engine.setSustain(sustain);if(cc==1&&engine!=null)engine.setModulation(val/127f);if(cc==7&&engine!=null)engine.setVolume(val/127f);}
+                } else if(cmd==0xC0){
+                    // Physical PATCH buttons send MIDI Program Change (one data byte).
+                    if(i>=offset+count) break;
+                    int program=data[i++]&127;
+                    if(sampledReady) sampled.setMidiProgram(ch,program);
+                    runOnUiThread(()->{
+                        if(ch!=9) patchName.setText(String.format(Locale.ROOT,"PATCH GM %03d",program+1));
+                    });
                 } else if(cmd==0xE0){
                     if(i+1>=offset+count) break;
                     int v=(data[i++]&127)|((data[i++]&127)<<7);
                     if(sampledReady)sampled.pitchBend(ch,v);else if(engine!=null)engine.setPitch((v-8192)/8192f);
-                } else if(cmd==0xD0){ if(i<offset+count)i++; }
-                else if(cmd==0xA0){ if(i+1<offset+count){i+=2;} }
+                } else if(cmd==0xD0){
+                    // Channel pressure / aftertouch: forward as channel pressure CC-style expression.
+                    if(i<offset+count){int pressure=data[i++]&127;if(sampledReady)sampled.controlChange(ch,ChannelPressureCompat.CC,pressure);}
+                } else if(cmd==0xA0){ if(i+1<offset+count){i+=2;} }
             }
         }
     };
