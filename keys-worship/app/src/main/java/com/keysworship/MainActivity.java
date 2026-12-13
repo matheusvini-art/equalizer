@@ -112,10 +112,8 @@ public class MainActivity extends Activity {
                     if(i+1>=offset+count) break;
                     int v=(data[i++]&127)|((data[i++]&127)<<7);
                     if(sampledReady)sampled.pitchBend(ch,v);else if(engine!=null)engine.setPitch((v-8192)/8192f);
-                } else if(cmd==0xD0){
-                    // Channel pressure / aftertouch: forward as channel pressure CC-style expression.
-                    if(i<offset+count){int pressure=data[i++]&127;if(sampledReady)sampled.controlChange(ch,ChannelPressureCompat.CC,pressure);}
-                } else if(cmd==0xA0){ if(i+1<offset+count){i+=2;} }
+                } else if(cmd==0xD0){ if(i<offset+count)i++; }
+                else if(cmd==0xA0){ if(i+1<offset+count){i+=2;} }
             }
         }
     };
