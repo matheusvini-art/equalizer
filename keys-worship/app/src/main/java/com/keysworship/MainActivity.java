@@ -168,14 +168,7 @@ public class MainActivity extends Activity {
         lastNote=text("AGUARDANDO NOTA  •  TOQUE UMA TECLA",13,lime,true);noteTools.addView(lastNote,new LinearLayout.LayoutParams(0,-1,1));
         Button downOct=new Button(this);downOct.setText("− OIT");downOct.setTextSize(10);downOct.setAllCaps(false);downOct.setTextColor(Color.WHITE);downOct.setBackground(shape(Color.rgb(40,47,57),12));noteTools.addView(downOct,new LinearLayout.LayoutParams(64,-1));downOct.setOnClickListener(v->{octaveShift=Math.max(-3,octaveShift-1);});
         Button upOct=new Button(this);upOct.setText("+ OIT");upOct.setTextSize(10);upOct.setAllCaps(false);upOct.setTextColor(Color.WHITE);upOct.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams uop=new LinearLayout.LayoutParams(64,-1);uop.leftMargin=4;noteTools.addView(upOct,uop);upOct.setOnClickListener(v->{octaveShift=Math.min(3,octaveShift+1);});
-        Button fx=new Button(this);fx.setText("FX");fx.setTextSize(11);fx.setAllCaps(false);fx.setTextColor(lime);fx.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams fxp=new LinearLayout.LayoutParams(52,-1);fxp.leftMargin=4;noteTools.addView(fx,fxp);fx.setOnClickListener(v->showEffectsDialog());
-        Button live=new Button(this);live.setText("LIVE");live.setTextSize(10);live.setAllCaps(false);live.setTextColor(lime);live.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(56,-1);lp.leftMargin=4;noteTools.addView(live,lp);live.setOnClickListener(v->showPerformanceDialog());
-        Button set=new Button(this);set.setText("SET");set.setTextSize(10);set.setAllCaps(false);set.setTextColor(lime);set.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams setp=new LinearLayout.LayoutParams(48,-1);setp.leftMargin=4;noteTools.addView(set,setp);set.setOnClickListener(v->showSetlistDialog());
-        Button rec=new Button(this);rec.setText("REC");rec.setTextSize(10);rec.setAllCaps(false);rec.setTextColor(Color.WHITE);rec.setBackground(shape(Color.rgb(110,35,35),12));LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(48,-1);rp.leftMargin=4;noteTools.addView(rec,rp);rec.setOnClickListener(v->{recording=!recording;if(recording){take.clear();recordingStart=android.os.SystemClock.elapsedRealtime();rec.setText("STOP");}else rec.setText("REC");});
-        Button play=new Button(this);play.setText("▶");play.setTextSize(10);play.setAllCaps(false);play.setTextColor(Color.WHITE);play.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams pp2=new LinearLayout.LayoutParams(42,-1);pp2.leftMargin=4;noteTools.addView(play,pp2);play.setOnClickListener(v->playTake());
-        Button export=new Button(this);export.setText("MIDI");export.setTextSize(9);export.setAllCaps(false);export.setTextColor(lime);export.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(54,-1);ep.leftMargin=4;noteTools.addView(export,ep);export.setOnClickListener(v->exportMidi());
-        Button mix=new Button(this);mix.setText("MIX");mix.setTextSize(10);mix.setAllCaps(false);mix.setTextColor(lime);mix.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams mxp=new LinearLayout.LayoutParams(52,-1);mxp.leftMargin=4;noteTools.addView(mix,mxp);mix.setOnClickListener(v->showMixerDialog());
-        Button clock=new Button(this);clock.setText("BPM");clock.setTextSize(10);clock.setAllCaps(false);clock.setTextColor(lime);clock.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(54,-1);clp.leftMargin=4;noteTools.addView(clock,clp);clock.setOnClickListener(v->showMetronomeDialog());
+        Button tools=new Button(this);tools.setText("FERRAMENTAS");tools.setTextSize(10);tools.setAllCaps(false);tools.setTextColor(lime);tools.setBackground(shape(Color.rgb(40,47,57),12));LinearLayout.LayoutParams toolsP=new LinearLayout.LayoutParams(112,-1);toolsP.leftMargin=5;noteTools.addView(tools,toolsP);tools.setOnClickListener(v->showToolsDialog());
         LinearLayout padHeader=new LinearLayout(this);padHeader.setGravity(Gravity.CENTER_VERTICAL);LinearLayout.LayoutParams ph=new LinearLayout.LayoutParams(-1,26);ph.topMargin=5;root.addView(padHeader,ph);
         TextView padTitle=text("PADS • SONS INDEPENDENTES",10,Color.LTGRAY,true);padHeader.addView(padTitle,new LinearLayout.LayoutParams(0,-1,1));
         Button padMix=new Button(this);padMix.setText("PAD MIX");padMix.setTextSize(9);padMix.setAllCaps(false);padMix.setTextColor(lime);padMix.setBackground(shape(Color.rgb(40,47,57),10));padHeader.addView(padMix,new LinearLayout.LayoutParams(72,-1));padMix.setOnClickListener(v->showPadMixer());
@@ -183,6 +176,34 @@ public class MainActivity extends Activity {
         for(int i=0;i<8;i++){final int ix=i;Button pad=new Button(this);pad.setText(padLabels[i]);pad.setTextSize(10);pad.setAllCaps(false);pad.setTextColor(Color.WHITE);pad.setBackground(shape(Color.rgb(42,51,64),12));GridLayout.LayoutParams gp=new GridLayout.LayoutParams();gp.width=0;gp.height=82;gp.columnSpec=GridLayout.spec(i%4,1f);gp.rowSpec=GridLayout.spec(i/4);gp.setMargins(3,2,3,2);padGrid.addView(pad,gp);padButtons[i]=pad;pad.setOnClickListener(v->triggerPad(ix));pad.setOnLongClickListener(v->{editPad(ix,pad);return true;});}
         pianoView=new PianoView(this);LinearLayout.LayoutParams kp=new LinearLayout.LayoutParams(-1,0,1);kp.topMargin=4;root.addView(pianoView,kp);
         TextView foot=text("ÁUDIO DO CELULAR  •  MIDI USB  •  SEM INTERNET",9,Color.GRAY,false);foot.setGravity(Gravity.CENTER);root.addView(foot,new LinearLayout.LayoutParams(-1,20));
+    }
+
+    private void showToolsDialog(){
+        String[] actions={"Efeitos e ambiência","Performance (Layer / Split)","Setlist e backups",
+            recording?"Encerrar gravação MIDI":"Iniciar gravação MIDI","Reproduzir gravação",
+            "Exportar MIDI","Mixer de timbres","Metrônomo","Mapeamento MIDI"};
+        new android.app.AlertDialog.Builder(this).setTitle("FERRAMENTAS")
+            .setItems(actions,(dialog,index)->{
+                switch(index){
+                    case 0: showEffectsDialog(); break;
+                    case 1: showPerformanceDialog(); break;
+                    case 2: showSetlistDialog(); break;
+                    case 3:
+                        if(recording){
+                            recording=false;
+                            Toast.makeText(this,"Gravação encerrada • "+take.size()+" eventos",Toast.LENGTH_SHORT).show();
+                        }else{
+                            take.clear();recordingStart=android.os.SystemClock.elapsedRealtime();recording=true;
+                            Toast.makeText(this,"Gravação MIDI iniciada",Toast.LENGTH_SHORT).show();
+                        }
+                        break;
+                    case 4: playTake(); break;
+                    case 5: exportMidi(); break;
+                    case 6: showMixerDialog(); break;
+                    case 7: showMetronomeDialog(); break;
+                    case 8: showMidiCcMappingDialog(); break;
+                }
+            }).setNegativeButton("FECHAR",null).show();
     }
 
     private void showMetronomeDialog(){
