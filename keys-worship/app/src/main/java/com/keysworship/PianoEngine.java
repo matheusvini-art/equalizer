@@ -7,7 +7,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 final class PianoEngine {
-    private static final int RATE=44100, BLOCK=256;
+    private static final int RATE=44100, BLOCK=128;
     private final AudioTrack track;
     private final Map<Integer,Voice> voices=new ConcurrentHashMap<>();
     private volatile float volume=.82f,pitch=0,mod=0;
@@ -17,9 +17,12 @@ final class PianoEngine {
 
     PianoEngine(){
         int min=AudioTrack.getMinBufferSize(RATE,AudioFormat.CHANNEL_OUT_STEREO,AudioFormat.ENCODING_PCM_16BIT);
-        track=new AudioTrack(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(),
-          new AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build(),
-          Math.max(min,BLOCK*8),AudioTrack.MODE_STREAM,0);
+        track=new AudioTrack.Builder()
+          .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+          .setAudioFormat(new AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
+          .setBufferSizeInBytes(Math.max(min,BLOCK*4))
+          .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+          .build();
         track.play();
         audioThread=new Thread(this::render,"KeysWorship-Audio");audioThread.setPriority(Thread.MAX_PRIORITY);audioThread.start();
     }
