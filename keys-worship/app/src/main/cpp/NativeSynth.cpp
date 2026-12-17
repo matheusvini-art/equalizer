@@ -180,7 +180,7 @@ JNIEXPORT jboolean JNICALL Java_com_keysworship_NativeSynth_nativeInit(JNIEnv*, 
     gSampleRate = (sampleRate >= 44100 && sampleRate <= 96000) ? sampleRate : 48000;
     fluid_settings_setnum(gSettings, "synth.sample-rate", (double)gSampleRate);
     fluid_settings_setnum(gSettings, "synth.gain", 0.75);
-    fluid_settings_setint(gSettings, "synth.polyphony", 128);
+    fluid_settings_setint(gSettings, "synth.polyphony", 64);
     fluid_settings_setint(gSettings, "synth.cpu-cores", 2);
     gSynth = new_fluid_synth(gSettings);
     if (!gSynth) { shutdownLocked(); return JNI_FALSE; }
@@ -248,18 +248,25 @@ JNIEXPORT jboolean JNICALL Java_com_keysworship_NativeSynth_nativeStartAudio(JNI
         return JNI_FALSE;
     }
 
-    // Validate the stream Android actually opened; requested values are not guarantees.
+    // Use the rate actually negotiated by Android. Rejecting a valid stream merely
+    // because it differs from AudioManager's preferred rate forced the app onto
+    // the much slower Java fallback engine on some devices.
     const int32_t actualRate = AAudioStream_getSampleRate(gAudioStream);
     const int32_t burst = AAudioStream_getFramesPerBurst(gAudioStream);
     const aaudio_sharing_mode_t actualSharing = AAudioStream_getSharingMode(gAudioStream);
-    if (actualRate != gSampleRate || burst <= 0) {
-        AUDIO_LOGE("Rejected audio stream: requestedRate=%d actualRate=%d burst=%d",
-                   gSampleRate, actualRate, burst);
+    if (actualRate <= 0 || burst <= 0) {
+        AUDIO_LOGE("Invalid audio stream: rate=%d burst=%d", actualRate, burst);
         stopAudioLocked();
         return JNI_FALSE;
     }
+    if (actualRate != gSampleRate) {
+        fluid_synth_set_sample_rate(gSynth, (float)actualRate);
+        gSampleRate = actualRate;
+    }
 
-    const int32_t requestedBuffer = burst * 2;
+    // Start at one hardware burst for live MIDI response. Android may clamp
+    // this to its safe minimum; log the negotiated value for diagnostics.
+    const int32_t requestedBuffer = burst;
     const int32_t bufferResult = AAudioStream_setBufferSizeInFrames(gAudioStream, requestedBuffer);
     const int32_t actualBuffer = AAudioStream_getBufferSizeInFrames(gAudioStream);
     AUDIO_LOGI("Audio stream: rate=%d burst=%d buffer=%d requestedBuffer=%d sharing=%s bufferSet=%d",
